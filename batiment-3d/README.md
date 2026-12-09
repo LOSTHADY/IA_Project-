@@ -10,12 +10,16 @@ procéduraux (aucune texture externe), lumière et les 4 caméras des vues de r�
 
 ## Rendus
 
-| Vue | Fichier |
-|---|---|
-| Face | `renders/front.png` |
-| Côté droit | `renders/side.png` |
-| 3/4 | `renders/three_quarter.png` |
-| Dessus | `renders/top.png` |
+| Vue | Rendu brut | Après retouche |
+|---|---|---|
+| Face | `renders/front.png` | `renders/front_final.jpg` |
+| Côté droit | `renders/side.png` | `renders/side_final.jpg` |
+| 3/4 | `renders/three_quarter.png` | `renders/three_quarter_final.jpg` |
+| Dessus | `renders/top.png` | `renders/top_final.jpg` |
+
+`renders/comparaison.jpg` met la référence et le modèle côte à côte.
+La retouche (étalonnage chaud, contraste, vignettage, netteté, grain) se fait avec
+`python post.py renders/*.png`.
 
 ## Relancer chez soi
 
@@ -44,8 +48,17 @@ Options : `--view front|side|three_quarter|top|all|none`, `--samples`, `--res` (
   `door`, `roll`, `bars`, `window`) faciles à corriger.
 - Murs en **vraies planches** (variation de couleur par planche), garde-corps à balustres,
   tôles ondulées en **géométrie réelle**, feuille par feuille, avec une rouille différente sur chacune.
-- Matériaux : bois patiné, peinture écaillée (bleu, turquoise, jaune), tôle galvanisée rouillée,
-  enduit sale, béton, pavés, asphalte, plastique des citernes, toile translucide.
+- Matériaux multicouches, couleurs mesurées sur l'image de référence : bois patiné et fendu,
+  peinture écaillée sur deux couches (bleu, turquoise, jaune), taches et coulures, tôle rouillée
+  (rouille concentrée sur les bords des feuilles et coulures dans la pente), enduit fissuré,
+  pavés ensablés, asphalte rapiécé, plastique, toile translucide. Chaque matériau reçoit une
+  couche commune de vieillissement : crasse dans les creux, poussière sur le dessus,
+  arêtes usées, remontées terreuses au pied des murs.
+- Imperfections : planches décalées, cassées ou manquantes, rustines, tôles cabossées
+  aux coins soulevés, balustres manquants, poteaux qui penchent.
+- Vie quotidienne : bidons, seaux, fûts, chaises en plastique, caisses, plantes en pot,
+  sacs et jarres, câbles électriques et compteurs, pierres et gravats.
+- Arbres en milliers de feuilles (visibles sur les vues 3/4 et de dessus).
 
 ## Pour aller plus loin
 

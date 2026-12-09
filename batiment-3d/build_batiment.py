@@ -218,122 +218,177 @@ def new_mat(name):
     return m, N(m)
 
 
-def grime(t, col, ao_dist=0.5, ground=1.3, strength=0.6):
-    """Salissures : occlusion, remontées au pied du mur, coulures verticales."""
-    ao = t.ao(ao_dist)
-    aof = t.maprange(t.sep(ao).outputs[0] if False else t.math("POWER", t.math("ADD", ao_dummy(t, ao), 0.0), 1.0), 0.2, 1.0, 1 - strength, 1.0)
-    c = t.mix(1.0, col, t.math("ADD", aof, 0.0), "MULTIPLY")
+def lum(t, c):
+    g = t.n("ShaderNodeRGBToBW")
+    t.link(c, g.inputs[0])
+    return g.outputs[0]
+
+
+def weather(t, col, ao_dist=0.5, ground=1.3, strength=0.6, dust=0.55, edges=0.35, edge_col="c9b8a0",
+            dust_col="b9a385", streaks=0.25):
+    """Vieillissement générique : crasse dans les creux, remontées au sol, coulures,
+    poussière sur les faces tournées vers le ciel, usure claire des arêtes saillantes."""
+    # crasse d'occlusion
+    ao = lum(t, t.ao(ao_dist))
+    c = t.mix(1.0, col, t.maprange(ao, 0.25, 1.0, 1 - strength, 1.0), "MULTIPLY")
+    # remontées terreuses au pied
     z = t.sep(t.coord()).outputs[2]
-    foot = t.maprange(z, 0.0, ground, 0.55, 1.0)
-    c = t.mix(1.0, c, foot, "MULTIPLY")
-    streak = t.noise(3.0, 4.0, 0.6, t.coord((14, 14, 0.6)))
-    streak = t.maprange(streak, 0.45, 0.75, 1.0, 0.78)
-    c = t.mix(1.0, c, streak, "MULTIPLY")
+    foot = t.math("MULTIPLY", t.maprange(z, 0.0, ground, 1.0, 0.0),
+                  t.maprange(t.noise(3.0, 6.0, 0.6, t.coord((2, 2, 6))), 0.3, 0.7, 0.55, 1.0))
+    c = t.mix(foot, c, srgb("6b5440"))
+    # coulures verticales (sombres) et coulures de rouille
+    st = t.noise(2.5, 5.0, 0.6, t.coord((16, 16, 0.5)))
+    c = t.mix(1.0, c, t.maprange(st, 0.42, 0.8, 1.0, 1.0 - streaks), "MULTIPLY")
+    rs = t.noise(4.0, 4.0, 0.6, t.coord((22, 22, 0.35)))
+    c = t.mix(t.maprange(rs, 0.62, 0.8, 0.0, streaks * 1.2), c, srgb("6a4026"))
+    # usure des arêtes (occlusion "intérieure" = arêtes convexes)
+    if edges:
+        e = t.n("ShaderNodeAmbientOcclusion")
+        e.inside = True
+        e.samples = 6
+        e.inputs["Distance"].default_value = 0.025
+        em = t.maprange(lum(t, e.outputs["AO"]), 0.55, 0.95, 1.0, 0.0)
+        em = t.math("MULTIPLY", em, t.maprange(t.noise(12.0, 6.0, 0.6, t.coord()), 0.4, 0.65, 0.0, 1.0))
+        c = t.mix(t.math("MULTIPLY", em, edges), c, srgb(edge_col))
+    # poussière sur le dessus
+    if dust:
+        g = t.n("ShaderNodeNewGeometry")
+        nz = t.sep(g.outputs["Normal"]).outputs[2]
+        dm = t.math("MULTIPLY", t.maprange(nz, 0.35, 0.95, 0.0, 1.0),
+                    t.maprange(t.noise(6.0, 8.0, 0.6, t.coord()), 0.3, 0.7, 0.3, 1.0))
+        c = t.mix(t.math("MULTIPLY", dm, dust), c, srgb(dust_col))
     return c
 
 
-def ao_dummy(t, ao_color):
-    # Convertit la couleur AO en valeur (moyenne RGB)
-    rgb2bw = t.n("ShaderNodeRGBToBW")
-    t.link(ao_color, rgb2bw.inputs[0])
-    return rgb2bw.outputs[0]
+def grime(t, col, ao_dist=0.5, ground=1.3, strength=0.6):
+    return weather(t, col, ao_dist, ground, strength)
 
 
 def wood_color(t, base, dark, light):
-    """Bois brut patiné : veines étirées verticalement + variation par planche."""
-    grain = t.noise(2.5, 10.0, 0.62, t.coord((26, 26, 1.2)))
-    c = t.ramp(grain, [(0.30, dark), (0.55, base), (0.80, light)])
+    """Bois brut patiné : veines étirées + fentes + variation par planche."""
+    grain = t.noise(2.5, 12.0, 0.65, t.coord((30, 30, 1.0)))
+    c = t.ramp(grain, [(0.28, dark), (0.52, base), (0.78, light)])
+    fis = t.noise(1.0, 3.0, 0.5, t.coord((90, 90, 0.8)))
+    c = t.mix(t.maprange(fis, 0.62, 0.68, 0.0, 0.8), c, srgb("1d140e"))   # fentes sombres
     isl = t.island()
-    var = t.maprange(isl, 0.0, 1.0, 0.65, 1.25)
+    var = t.maprange(isl, 0.0, 1.0, 0.6, 1.3)
     c = t.mix(1.0, c, t.math("ADD", var, 0.0), "MULTIPLY")
-    gray = t.noise(1.2, 3.0, 0.5, t.coord())
-    c = t.mix(t.maprange(gray, 0.35, 0.7, 0.0, 0.55), c, srgb("8a8379"), "MIX")  # bois grisé par le soleil
-    return c, grain
+    gray = t.noise(1.2, 4.0, 0.55, t.coord())
+    c = t.mix(t.maprange(gray, 0.4, 0.75, 0.0, 0.32), c, srgb("7d7366"))  # bois grisé par le soleil
+    h = t.math("ADD", grain, t.math("MULTIPLY", t.maprange(fis, 0.62, 0.68, 0.0, -1.5), 1.0))
+    return c, h
 
 
-def mat_wood(name, base, dark, light, rough=0.85, grime_s=0.55):
+def mat_wood(name, base, dark, light, rough=0.86, grime_s=0.6, dust=0.3):
     m, t = new_mat(name)
     c, grain = wood_color(t, srgb(base), srgb(dark), srgb(light))
-    c = grime(t, c, strength=grime_s)
+    c = weather(t, c, strength=grime_s, dust=dust, edges=0.3, edge_col="b49a7c")
     fine = t.noise(40.0, 6.0, 0.7, t.coord((3, 3, 0.4)))
     h = t.math("ADD", t.math("MULTIPLY", grain, 0.6), t.math("MULTIPLY", fine, 0.4))
-    t.out(t.o(t.bsdf(c, rough, normal=t.bump(h, 0.35, 0.004))))
+    t.out(t.o(t.bsdf(c, rough, normal=t.bump(h, 0.45, 0.004), spec=0.3)))
     return m
 
 
 def mat_painted(name, paint, base="6e4a2c", dark="3b2716", light="9a7148", peel=0.42, fade="d8d2c4",
-                rough=0.82, grime_s=0.6, scale=3.0):
-    """Bois ou tôle peint(e), écaillé(e) et délavé(e)."""
+                rough=0.84, grime_s=0.65, scale=3.0, stains=0.75):
+    """Peinture ancienne : délavée, farineuse, écaillée par plaques, tachée, coulures."""
     m, t = new_mat(name)
     wood, grain = wood_color(t, srgb(base), srgb(dark), srgb(light))
-    pv = t.noise(0.8, 3.0, 0.5, t.coord())
-    pcol = t.mix(t.maprange(pv, 0.3, 0.75, 0.0, 0.45), srgb(paint), srgb(fade))
+    pv = t.noise(0.7, 4.0, 0.55, t.coord())
+    pcol = t.mix(t.maprange(pv, 0.25, 0.8, 0.0, 0.4), srgb(paint), srgb(fade))
     isl = t.island()
-    pcol = t.mix(t.maprange(isl, 0.0, 1.0, 0.0, 0.25), pcol, srgb(fade))
-    pn = t.noise(scale * 2.2, 12.0, 0.66, t.coord())
+    pcol = t.mix(t.maprange(isl, 0.0, 1.0, 0.0, 0.3), pcol, srgb(fade))
+    # anciennes couches de peinture sous la couche actuelle
+    under = t.mix(0.6, srgb("8f8a7a"), wood)
+    pn = t.noise(scale * 2.2, 12.0, 0.68, t.coord())
     big = t.noise(scale * 0.4, 3.0, 0.5, t.coord())
-    pm = t.math("ADD", pn, t.math("MULTIPLY", t.math("SUBTRACT", big, 0.5), 0.35))
-    mask = t.maprange(pm, peel, peel + 0.035, 0.0, 1.0)  # 0 = bois à nu, 1 = peinture
-    c = t.mix(mask, wood, pcol)
-    st = t.noise(1.1, 9.0, 0.62, t.coord((1, 1, 0.7)))
-    c = t.mix(t.maprange(st, 0.56, 0.7, 0.0, 0.75), c, srgb("6e5234"))
-    st2 = t.noise(5.0, 6.0, 0.6, t.coord())
-    c = t.mix(t.maprange(st2, 0.6, 0.72, 0.0, 0.5), c, srgb("3d2c1e"))
-    c = grime(t, c, strength=grime_s)
+    pm = t.math("ADD", pn, t.math("MULTIPLY", t.math("SUBTRACT", big, 0.5), 0.4))
+    m1 = t.maprange(pm, peel - 0.06, peel - 0.03, 0.0, 1.0)  # sous-couche
+    m2 = t.maprange(pm, peel, peel + 0.03, 0.0, 1.0)         # couche de surface
+    c = t.mix(m1, wood, under)
+    c = t.mix(m2, c, pcol)
+    # grandes taches brunes (rouille, eau) et salissures
+    st = t.noise(1.0, 9.0, 0.62, t.coord((1, 1, 0.6)))
+    c = t.mix(t.maprange(st, 0.55, 0.7, 0.0, stains), c, srgb("6b4b2e"))
+    st2 = t.noise(4.5, 7.0, 0.62, t.coord())
+    c = t.mix(t.maprange(st2, 0.6, 0.72, 0.0, 0.55), c, srgb("3a2a1d"))
+    c = weather(t, c, strength=grime_s, dust=0.3, edges=0.4, edge_col="a08a6c", streaks=0.32)
     fine = t.noise(30.0, 6.0, 0.7, t.coord((4, 4, 0.5)))
-    h = t.math("ADD", t.math("MULTIPLY", mask, 0.5), t.math("MULTIPLY", grain, 0.25))
+    h = t.math("ADD", t.math("MULTIPLY", m2, 0.6), t.math("MULTIPLY", m1, 0.3))
+    h = t.math("ADD", h, t.math("MULTIPLY", grain, 0.25))
     h = t.math("ADD", h, t.math("MULTIPLY", fine, 0.25))
-    r = t.maprange(mask, 0.0, 1.0, 0.9, rough)
-    t.out(t.o(t.bsdf(c, r, normal=t.bump(h, 0.45, 0.003))))
+    r = t.maprange(m2, 0.0, 1.0, 0.92, rough)
+    t.out(t.o(t.bsdf(c, r, normal=t.bump(h, 0.55, 0.003), spec=0.3)))
     return m
 
 
 def mat_metal(name, galv="8d9aa3", rust="623a22", rust2="85502e", amount=0.5, painted=None, dark_roof=False):
-    """Tôle galvanisée rouillée ; amount varie par objet (feuille) pour un effet patchwork."""
+    """Tôle ondulée : galvanisé terni, rouille par plaques + coulures dans le sens de la pente,
+    rouille concentrée sur les bords des feuilles (UV), mousse et crasse pour les vieux toits."""
     m, t = new_mat(name)
     rnd = t.objrand()
-    gv = t.noise(1.5, 4.0, 0.5, t.coord())
-    base = t.mix(t.maprange(gv, 0.3, 0.7, 0.0, 1.0), srgb(galv), srgb("6c767c"))
+    gv = t.noise(1.5, 5.0, 0.55, t.coord())
+    base = t.mix(t.maprange(gv, 0.25, 0.75, 0.0, 1.0), srgb(galv), srgb("6a6e70"))
     if painted:
         base = t.mix(0.85, base, srgb(painted))
     rv = t.noise(6.0, 8.0, 0.6, t.coord())
-    rcol = t.ramp(rv, [(0.3, srgb("3a2414")), (0.5, srgb(rust)), (0.75, srgb(rust2))])
-    streak = t.noise(2.0, 6.0, 0.6, t.coord((1.0, 1.0, 1.0)))
-    n2 = t.noise(2.2, 10.0, 0.65, t.coord())
-    thr = t.math("ADD", t.math("MULTIPLY", rnd, 0.22), 1.0 - amount - 0.12)
-    rm = t.math("SUBTRACT", t.math("ADD", n2, t.math("MULTIPLY", streak, 0.4)), thr)
+    rcol = t.ramp(rv, [(0.25, srgb("2e1c10")), (0.5, srgb(rust)), (0.78, srgb(rust2))])
+    # coulures dans le sens de la pente (axe y pour tous nos toits, x pour l'appentis)
+    streak = t.noise(3.0, 6.0, 0.6, t.coord((14.0, 0.7, 2.0)))
+    n2 = t.noise(2.2, 10.0, 0.66, t.coord())
+    # bords des feuilles
+    uv = t.sep(t.o(t.n("ShaderNodeTexCoord"), "UV"))
+    v = uv.outputs[1]
+    u = uv.outputs[0]
+    edge = t.math("MAXIMUM", t.maprange(v, 0.0, 0.12, 1.0, 0.0), t.maprange(v, 0.88, 1.0, 0.0, 1.0))
+    edge = t.math("MAXIMUM", edge, t.math("MAXIMUM", t.maprange(u, 0.0, 0.06, 0.8, 0.0), t.maprange(u, 0.94, 1.0, 0.0, 0.8)))
+    thr = t.math("ADD", t.math("MULTIPLY", rnd, 0.25), 1.0 - amount - 0.12)
+    rm = t.math("SUBTRACT", t.math("ADD", t.math("ADD", n2, t.math("MULTIPLY", streak, 0.35)),
+                                   t.math("MULTIPLY", edge, 0.35)), thr)
     rmask = t.maprange(rm, -0.1, 0.08, 0.0, 1.0)
     c = t.mix(rmask, base, rcol)
+    sl = t.maprange(streak, 0.5, 0.75, 0.0, 0.45)
+    c = t.mix(sl, c, srgb("4a3020"))
     if dark_roof:
-        moss = t.noise(4.0, 6.0, 0.6, t.coord())
-        c = t.mix(t.maprange(moss, 0.55, 0.7, 0.0, 0.5), c, srgb("2f2a1d"))
-        c = t.mix(0.35, c, srgb("5b4a36"), "MULTIPLY")
-    c = grime(t, c, ao_dist=0.3, ground=0.0001, strength=0.45)
-    metal = t.maprange(rmask, 0.0, 1.0, 0.55 if not painted else 0.1, 0.0)
-    rough = t.maprange(rmask, 0.0, 1.0, 0.5, 0.92)
+        moss = t.noise(3.0, 8.0, 0.62, t.coord())
+        c = t.mix(t.maprange(moss, 0.55, 0.72, 0.0, 0.65), c, srgb("2c281b"))
+        c = t.mix(t.maprange(t.noise(8.0, 6.0, 0.6, t.coord()), 0.6, 0.75, 0.0, 0.5), c, srgb("4a5230"))
+        c = t.mix(0.3, c, srgb("6b5844"), "MULTIPLY")
+    c = weather(t, c, ao_dist=0.3, ground=0.0001, strength=0.55, dust=0.12, edges=0.0, streaks=0.25)
+    metal = t.maprange(rmask, 0.0, 1.0, 0.5 if not painted else 0.1, 0.0)
+    rough = t.maprange(rmask, 0.0, 1.0, 0.55, 0.93)
     fine = t.noise(25.0, 8.0, 0.7, t.coord())
-    h = t.math("ADD", t.math("MULTIPLY", rmask, 0.4), t.math("MULTIPLY", fine, 0.3))
-    t.out(t.o(t.bsdf(c, rough, metal, normal=t.bump(h, 0.3, 0.002))))
+    h = t.math("ADD", t.math("MULTIPLY", rmask, 0.5), t.math("MULTIPLY", fine, 0.3))
+    t.out(t.o(t.bsdf(c, rough, metal, normal=t.bump(h, 0.35, 0.002))))
     return m
 
 
-def mat_stucco(name, col="c9b58f", grime_s=0.65):
+def mat_stucco(name, col="c9b58f", grime_s=0.7):
     m, t = new_mat(name)
     v = t.noise(1.5, 6.0, 0.6, t.coord())
-    c = t.ramp(v, [(0.3, srgb("a8936c")), (0.55, srgb(col)), (0.8, srgb("ddd0b0"))])
-    patch = t.noise(3.5, 8.0, 0.6, t.coord())
-    c = t.mix(t.maprange(patch, 0.58, 0.64, 0.0, 0.6), c, srgb("7d6b4e"))
-    c = grime(t, c, ground=1.6, strength=grime_s)
+    c = t.ramp(v, [(0.3, srgb("9c805c")), (0.55, srgb(col)), (0.8, srgb("dcc6a0"))])
+    patch = t.noise(3.0, 8.0, 0.62, t.coord())
+    c = t.mix(t.maprange(patch, 0.56, 0.62, 0.0, 0.7), c, srgb("8a7253"))   # enduit tombé
+    cr = t.noise(2.0, 2.0, 0.5, t.coord((1, 1, 1)), out="Fac")
+    crack = t.n("ShaderNodeTexVoronoi")
+    crack.feature = "DISTANCE_TO_EDGE"
+    crack.inputs["Scale"].default_value = 3.0
+    t.link(t.coord(), crack.inputs["Vector"])
+    cm = t.maprange(crack.outputs["Distance"], 0.0, 0.015, 1.0, 0.0)
+    cm = t.math("MULTIPLY", cm, t.maprange(cr, 0.45, 0.6, 0.0, 1.0))
+    c = t.mix(t.math("MULTIPLY", cm, 0.7), c, srgb("3b2e22"))
+    c = weather(t, c, ground=1.6, strength=grime_s, dust=0.2, edges=0.3, edge_col="e2d3b4", streaks=0.35)
     fine = t.noise(60.0, 8.0, 0.7, t.coord())
     h = t.math("ADD", t.math("MULTIPLY", fine, 0.5), t.math("MULTIPLY", patch, 0.5))
-    t.out(t.o(t.bsdf(c, 0.95, normal=t.bump(h, 0.35, 0.004))))
+    h = t.math("SUBTRACT", h, cm)
+    t.out(t.o(t.bsdf(c, 0.95, normal=t.bump(h, 0.4, 0.004), spec=0.25)))
     return m
 
 
-def mat_concrete(name, col="9a978f", tiles=False, paint=None):
+def mat_concrete(name, col="9a978f", tiles=False, paint=None, sand=False):
     m, t = new_mat(name)
     v = t.noise(2.0, 8.0, 0.6, t.coord())
-    c = t.ramp(v, [(0.25, srgb("6f6c66")), (0.55, srgb(col)), (0.8, srgb("b4b0a6"))])
+    c = t.ramp(v, [(0.25, srgb("6f665d")), (0.55, srgb(col)), (0.8, srgb("b8ab9c"))])
     if paint:
         pn = t.noise(4.0, 10.0, 0.6, t.coord())
         c = t.mix(t.maprange(pn, 0.38, 0.42, 0.0, 1.0), c, srgb(paint))
@@ -345,36 +400,64 @@ def mat_concrete(name, col="9a978f", tiles=False, paint=None):
         b.inputs["Brick Width"].default_value = 0.6
         b.inputs["Row Height"].default_value = 0.6
         b.inputs["Mortar Size"].default_value = 0.012
-        b.inputs["Color1"].default_value = srgb("a19d93")
-        b.inputs["Color2"].default_value = srgb("8a867d")
-        b.inputs["Mortar"].default_value = srgb("4a4842")
+        b.inputs["Bias"].default_value = 0.0
+        b.inputs["Color1"].default_value = srgb("a19385")
+        b.inputs["Color2"].default_value = srgb("857a6f")
+        b.inputs["Mortar"].default_value = srgb("3e3a34")
         b.offset = 0.0
-        c = t.mix(0.55, c, b.outputs["Color"], "MULTIPLY")
-        c = t.mix(0.4, c, b.outputs["Color"], "OVERLAY")
+        c = t.mix(0.6, c, b.outputs["Color"], "MULTIPLY")
+        c = t.mix(0.45, c, b.outputs["Color"], "OVERLAY")
         h = t.math("ADD", h, t.math("MULTIPLY", t.math("SUBTRACT", 1.0, b.outputs["Fac"]), 2.0))
-    c = grime(t, c, ao_dist=0.6, ground=0.0001, strength=0.5)
-    t.out(t.o(t.bsdf(c, 0.9, normal=t.bump(h, 0.25, 0.01))))
+    if sand:
+        y = t.sep(t.coord()).outputs[1]
+        drift = t.math("MULTIPLY", t.maprange(y, -1.2, 0.0, 0.0, 0.9),
+                       t.maprange(t.noise(2.0, 6.0, 0.6, t.coord()), 0.3, 0.7, 0.3, 1.0))
+        c = t.mix(drift, c, srgb("a88f70"))
+        sp = t.noise(1.5, 8.0, 0.6, t.coord())
+        c = t.mix(t.maprange(sp, 0.6, 0.7, 0.0, 0.6), c, srgb("3d3228"))  # taches
+    c = weather(t, c, ao_dist=0.6, ground=0.0001, strength=0.55, dust=0.3, edges=0.3, edge_col="c4b8a6", streaks=0.15)
+    t.out(t.o(t.bsdf(c, 0.92, normal=t.bump(h, 0.3, 0.01), spec=0.3)))
     return m
 
 
 def mat_asphalt(name):
     m, t = new_mat(name)
-    v = t.noise(0.6, 4.0, 0.5, t.coord())
-    c = t.ramp(v, [(0.3, srgb("3b3936")), (0.7, srgb("54514c"))])
+    v = t.noise(0.6, 5.0, 0.55, t.coord())
+    c = t.ramp(v, [(0.3, srgb("3d3a38")), (0.7, srgb("57524e"))])
     g = t.noise(180.0, 2.0, 0.5, t.coord())
-    c = t.mix(t.maprange(g, 0.55, 0.75, 0.0, 0.5), c, srgb("6d6a66"))
-    t.out(t.o(t.bsdf(c, 0.92, normal=t.bump(g, 0.3, 0.01))))
+    c = t.mix(t.maprange(g, 0.55, 0.75, 0.0, 0.5), c, srgb("7a736b"))
+    # rapiéçages, taches d'huile, poussière latéritique près du trottoir
+    patch = t.noise(0.35, 3.0, 0.5, t.coord())
+    c = t.mix(t.maprange(patch, 0.6, 0.62, 0.0, 0.5), c, srgb("2a2826"))
+    oil = t.noise(1.2, 4.0, 0.6, t.coord())
+    c = t.mix(t.maprange(oil, 0.68, 0.75, 0.0, 0.6), c, srgb("1e1c1a"))
+    y = t.sep(t.coord()).outputs[1]
+    dust = t.math("MULTIPLY", t.maprange(y, -7.0, -3.4, 0.0, 0.7),
+                  t.maprange(t.noise(1.5, 6.0, 0.6, t.coord()), 0.3, 0.7, 0.2, 1.0))
+    c = t.mix(dust, c, srgb("8e7358"))
+    far = t.maprange(t.noise(0.15, 3.0, 0.5, t.coord()), 0.4, 0.6, 0.0, 0.6)
+    c = t.mix(far, c, srgb("5e4a38"))
+    crack = t.n("ShaderNodeTexVoronoi")
+    crack.feature = "DISTANCE_TO_EDGE"
+    crack.inputs["Scale"].default_value = 0.35
+    t.link(t.coord(), crack.inputs["Vector"])
+    cm = t.maprange(crack.outputs["Distance"], 0.0, 0.0025, 1.0, 0.0)
+    cm = t.math("MULTIPLY", cm, t.maprange(t.noise(0.8, 4.0, 0.6, t.coord()), 0.5, 0.6, 0.0, 1.0))
+    c = t.mix(t.math("MULTIPLY", cm, 0.6), c, srgb("1d1b19"))
+    h = t.math("SUBTRACT", g, cm)
+    t.out(t.o(t.bsdf(c, 0.93, normal=t.bump(h, 0.35, 0.01), spec=0.25)))
     return m
 
 
-def mat_plastic(name, col, rough=0.42):
+def mat_plastic(name, col, rough=0.45, dust=0.7):
     m, t = new_mat(name)
     geo = t.n("ShaderNodeNewGeometry")
     nz = t.sep(geo.outputs["Normal"]).outputs[2]
-    dust = t.math("MULTIPLY", t.maprange(nz, 0.2, 0.9, 0.0, 0.7), t.noise(5.0, 6.0, 0.6, t.coord()))
-    c = t.mix(dust, srgb(col), srgb("8b8273"))
-    c = t.mix(1.0, c, t.maprange(t.noise(2.0, 5.0, 0.6, t.coord((8, 8, 0.6))), 0.4, 0.8, 1.0, 0.8), "MULTIPLY")
-    r = t.maprange(dust, 0.0, 0.7, rough, 0.9)
+    dm = t.math("MULTIPLY", t.maprange(nz, 0.2, 0.9, 0.0, dust), t.noise(5.0, 6.0, 0.6, t.coord()))
+    c = t.mix(dm, srgb(col), srgb("8b7b66"))
+    c = t.mix(1.0, c, t.maprange(t.noise(2.0, 5.0, 0.6, t.coord((8, 8, 0.6))), 0.4, 0.8, 1.0, 0.75), "MULTIPLY")
+    c = t.mix(1.0, c, t.maprange(lum(t, t.ao(0.3)), 0.3, 1.0, 0.5, 1.0), "MULTIPLY")
+    r = t.maprange(dm, 0.0, 0.7, rough, 0.9)
     t.out(t.o(t.bsdf(c, r, spec=0.5)))
     return m
 
@@ -382,9 +465,12 @@ def mat_plastic(name, col, rough=0.42):
 def mat_fabric(name, col, stain="8a6f45"):
     m, t = new_mat(name)
     s = t.noise(3.0, 8.0, 0.6, t.coord())
-    c = t.mix(t.maprange(s, 0.5, 0.75, 0.0, 0.6), srgb(col), srgb(stain))
-    c = t.mix(1.0, c, t.maprange(t.noise(2.0, 4.0, 0.6, t.coord((10, 10, 0.8))), 0.4, 0.8, 1.0, 0.85), "MULTIPLY")
-    p = t.bsdf(c, 0.95, spec=0.2)
+    c = t.mix(t.maprange(s, 0.5, 0.75, 0.0, 0.65), srgb(col), srgb(stain))
+    c = t.mix(1.0, c, t.maprange(t.noise(2.0, 4.0, 0.6, t.coord((10, 10, 0.8))), 0.4, 0.8, 1.0, 0.8), "MULTIPLY")
+    weave = t.noise(400.0, 2.0, 0.5, t.coord())
+    p = t.bsdf(c, 0.95, spec=0.2, normal=t.bump(weave, 0.15, 0.001))
+    if "Sheen Weight" in p.inputs:
+        p.inputs["Sheen Weight"].default_value = 0.3
     tr = t.n("ShaderNodeBsdfTranslucent")
     t.link(c, tr.inputs["Color"])
     ms = t.n("ShaderNodeMixShader")
@@ -404,50 +490,74 @@ def mat_flat(name, col, rough=1.0):
 def mat_terracotta(name):
     m, t = new_mat(name)
     v = t.noise(4.0, 6.0, 0.6, t.coord())
-    c = t.ramp(v, [(0.3, srgb("7a5034")), (0.7, srgb("a8784f"))])
-    c = grime(t, c, ground=0.6, strength=0.4)
-    t.out(t.o(t.bsdf(c, 0.9)))
+    c = t.ramp(v, [(0.3, srgb("6e4a32")), (0.7, srgb("a7825c"))])
+    c = weather(t, c, ground=0.6, strength=0.5, dust=0.7, edges=0.2)
+    t.out(t.o(t.bsdf(c, 0.9, spec=0.3)))
     return m
 
 
-def mat_leaves(name):
+def mat_leaves(name, a="2d3a17", b="6f7d30"):
     m, t = new_mat(name)
-    v = t.noise(6.0, 6.0, 0.6, t.coord())
-    c = t.ramp(v, [(0.3, srgb("2c3a17")), (0.7, srgb("6a7a2c"))])
-    t.out(t.o(t.bsdf(c, 0.8)))
+    isl = t.island()
+    c = t.ramp(isl, [(0.0, srgb(a)), (0.6, srgb("4b5a22")), (1.0, srgb(b))])
+    v = t.noise(0.8, 3.0, 0.5, t.coord())
+    c = t.mix(t.maprange(v, 0.4, 0.7, 0.0, 0.5), c, srgb("8a8a3a"))
+    p = t.bsdf(c, 0.6, spec=0.4)
+    tr = t.n("ShaderNodeBsdfTranslucent")
+    t.link(c, tr.inputs["Color"])
+    ms = t.n("ShaderNodeMixShader")
+    ms.inputs[0].default_value = 0.35
+    t.link(t.o(p), ms.inputs[1])
+    t.link(tr.outputs[0], ms.inputs[2])
+    t.out(ms.outputs[0])
+    return m
+
+
+def mat_rubber(name, col="141414"):
+    m, t = new_mat(name)
+    t.out(t.o(t.bsdf(srgb(col), 0.6, spec=0.4)))
     return m
 
 
 def build_materials():
-    mat_wood("bois_brun", "7a5535", "3e2a18", "a07a52")
-    mat_wood("bois_sombre", "4a3423", "241912", "6a4c32", grime_s=0.5)
-    mat_wood("bois_gris", "857867", "4b4237", "a89b88")
-    mat_painted("bleu_mur", "557f99", fade="98a9b0", peel=0.33, scale=2.5)
-    mat_painted("bleu_poteau", "4f8a98", fade="a9c0c2", peel=0.36)
-    mat_painted("turquoise", "3f9399", fade="8fbcbb", peel=0.31, scale=3.0)
-    mat_painted("turquoise_rdc", "2c767c", fade="76a3a0", peel=0.33, scale=2.5, grime_s=0.7)
-    mat_painted("jaune", "cfa53a", fade="e0cc88", peel=0.34, scale=2.4)
-    mat_painted("vert_bac", "6c7430", base="5a4a2a", fade="a7a95e", peel=0.38, scale=4.0)
-    mat_metal("tole_rouille", amount=0.42)
-    mat_metal("tole_bleue", galv="8fa3b4", amount=0.18, painted="8199ae")
-    mat_metal("tole_vieille", galv="8a8072", rust="4a3424", rust2="6b4a30", amount=0.35, dark_roof=True)
-    mat_metal("store_metal", galv="3f9399", amount=0.25, painted="3a8d93")
-    mat_metal("bache_verte", galv="6e8a3a", amount=0.15, painted="6f8a37")
-    mat_stucco("enduit")
-    mat_concrete("beton", "a8a296")
-    mat_concrete("socle_turquoise", "8a9c98", paint="3d8a8d")
-    mat_concrete("trottoir", "a19d93", tiles=True)
+    # couleurs calées sur la référence (médianes mesurées sur l'image)
+    mat_wood("bois_brun", "86583a", "45301f", "b9875a")
+    mat_wood("bois_sombre", "3a2c22", "1b1511", "5e4a38", grime_s=0.5)
+    mat_wood("bois_gris", "7a6e60", "443b32", "a39684")
+    mat_painted("bleu_mur", "587a7e", fade="97a5a3", peel=0.33, scale=2.5)
+    mat_painted("bleu_poteau", "557f85", fade="98aeae", peel=0.36)
+    mat_painted("turquoise", "3f8f97", fade="86b0b0", peel=0.31, scale=3.0)
+    mat_painted("turquoise_rdc", "37777a", fade="78a09f", peel=0.33, scale=2.5, grime_s=0.75)
+    mat_painted("jaune", "d29a38", fade="dfbf80", peel=0.34, scale=2.4)
+    mat_painted("vert_bac", "6a6e2e", base="5a4a2a", fade="9c9c5e", peel=0.38, scale=4.0)
+    mat_metal("tole_rouille", galv="a39d98", rust="6e4126", rust2="94603a", amount=0.42)
+    mat_metal("tole_bleue", galv="98a3ad", rust="6e4126", rust2="94603a", amount=0.2, painted="8d9caa")
+    mat_metal("tole_vieille", galv="7a6a58", rust="4a3424", rust2="6b4a30", amount=0.4, dark_roof=True)
+    mat_metal("store_metal", galv="4f8c92", amount=0.22, painted="4c858a")
+    mat_metal("bache_verte", galv="6e8a3a", amount=0.15, painted="5f7a33")
+    mat_stucco("enduit", "d4b48c")
+    mat_concrete("beton", "a89c8c")
+    mat_concrete("socle_turquoise", "8a9c98", paint="3f7a7b")
+    mat_concrete("trottoir", "9c8e86", tiles=True, sand=True)
     mat_asphalt("asphalte")
-    mat_plastic("citerne", "15181b")
-    mat_fabric("toile_beige", "cdb58a")
+    mat_plastic("citerne", "2a2b2f", dust=0.8)
+    mat_plastic("plastique_jaune", "c49a2a")
+    mat_plastic("plastique_bleu", "2c5a85")
+    mat_plastic("plastique_rouge", "8f3326")
+    mat_plastic("plastique_blanc", "c8c3b6")
+    mat_plastic("plastique_vert", "3b6b3e")
+    mat_fabric("toile_beige", "dcb989")
     mat_fabric("toile_blanche", "d9d3c6", stain="a08e70")
     mat_fabric("linge_blanc", "d8d8dc", stain="b8b0a0")
     mat_fabric("linge_mauve", "a993c9", stain="8a78a8")
     mat_fabric("linge_lilas", "c7b6d6", stain="9d8eb0")
-    mat_fabric("sac_jute", "a08458", stain="6a5434")
+    mat_fabric("sac_jute", "9c8056", stain="6a5434")
     mat_flat("interieur", "120e0b")
     mat_terracotta("terre_cuite")
     mat_leaves("feuillage")
+    mat_leaves("feuillage_clair", "3a4a1c", "8a9440")
+    mat_rubber("cable")
+    mat_concrete("terre", "7d6650")
 
 
 # ----------------------------------------------------------------------------
@@ -476,15 +586,19 @@ class Builder:
         self.box(mat, ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (abs(x1 - x0), abs(y1 - y0), abs(z1 - z0)))
 
     def finish(self, bevel=0.006):
+        made = []
         for mat, (verts, faces) in self.parts.items():
             if not verts:
                 continue
             me = bpy.data.meshes.new(f"m_{mat}")
             me.from_pydata([tuple(v) for v in verts], [], faces)
             me.update()
+            uvl = me.uv_layers.new(name="UVMap")
+            uvl.data.foreach_set("uv", [0.5] * (2 * len(uvl.data)))
             ob = bpy.data.objects.new(f"B_{mat}", me)
             ob.data.materials.append(MATS[mat])
             SCENE.collection.objects.link(ob)
+            made.append(ob)
             if bevel and mat not in ("interieur",):
                 md = ob.modifiers.new("bevel", "BEVEL")
                 md.width = bevel
@@ -492,6 +606,7 @@ class Builder:
                 md.limit_method = "ANGLE"
                 md.angle_limit = math.radians(40)
         self.parts = {}
+        return made
 
 
 B = Builder()
@@ -535,10 +650,12 @@ class Wall:
     def w(self, u, d, z):
         return self.O + self.U * u + self.V * d + self.Z * z
 
-    def box(self, mat, u, d, z, su, sd, sz, tilt=0.0):
+    def box(self, mat, u, d, z, su, sd, sz, tilt=0.0, roll=0.0):
         R = self.M
         if tilt:
             R = R @ Matrix.Rotation(tilt if not self.flip else -tilt, 3, "X")
+        if roll:
+            R = R @ Matrix.Rotation(roll, 3, "Y")
         B.box(mat, self.w(u, d, z), (su, sd, sz), R)
 
 
@@ -567,8 +684,19 @@ def plank_wall(wall, u0, u1, z0, z1, mat, openings=(), plank=0.17, gap=0.007, th
             w = min(plank * random.uniform(0.85, 1.2), u1 - u)
             holes = [(o[2], o[3]) for o in openings if o[0] < u + w - 0.005 and o[1] > u + 0.005]
             for a, b in _subtract(z0, z1, holes):
-                d = thick / 2 + random.uniform(-jitter, jitter)
-                wall.box(mat, u + w / 2, d, (a + b) / 2, w - gap, thick, b - a)
+                r = random.random()
+                if r < 0.015 and b - a > 1.0:      # planche manquante
+                    continue
+                if r < 0.06 and b - a > 1.0:       # planche cassée plus courte en bas
+                    a += random.uniform(0.1, 0.5)
+                d = thick / 2 + random.uniform(-jitter, jitter) * 1.6
+                wall.box(mat, u + w / 2, d, (a + b) / 2, w - gap * random.uniform(0.5, 2.2), thick, b - a,
+                         roll=random.gauss(0, 0.004))
+                if random.random() < 0.12:         # couvre-joint ou rustine
+                    hz = random.uniform(0.25, 0.8)
+                    zc = random.uniform(a + hz / 2, max(a + hz / 2, b - hz / 2))
+                    wall.box(mat, u + w / 2, d - thick * 0.8, zc, w * random.uniform(0.6, 1.6), 0.015, hz,
+                             roll=random.gauss(0, 0.03))
             u += w
     else:
         z = z0
@@ -678,8 +806,10 @@ def railing(p0, p1, z0, height=0.82, mat="bois_brun", spacing=0.15, post_every=1
     else:
         n = int(L / spacing)
         for i in range(1, n):
-            q = p0 + d * (i * L / n)
-            lean = random.uniform(-0.02, 0.02)
+            if random.random() < 0.045:
+                continue
+            q = p0 + d * (i * L / n) + d * random.gauss(0, 0.01)
+            lean = random.gauss(0, 0.025)
             B.box(mat, (q.x, q.y, (z0 + 0.11 + zt - 0.15) / 2), (bal, bal, zt - 0.26 - z0),
                   Matrix.Rotation(lean, 3, "Y" if along_x else "X"))
     n = max(1, round(L / post_every))
@@ -690,15 +820,15 @@ def railing(p0, p1, z0, height=0.82, mat="bois_brun", spacing=0.15, post_every=1
 
 def post(x, y, z0, z1, mat="bois_brun", s=0.13):
     B.box(mat, (x, y, (z0 + z1) / 2), (s, s, z1 - z0),
-          Matrix.Rotation(random.uniform(-0.01, 0.01), 3, "X"))
+          Matrix.Rotation(random.gauss(0, 0.008), 3, "X") @ Matrix.Rotation(random.gauss(0, 0.008), 3, "Y"))
 
 
-def brace(p_post, p_beam, mat="bois_brun", s=0.08):
+def brace(p_post, p_beam, mat="bois_brun", s=0.08, builder=None):
     a, b = Vector(p_post), Vector(p_beam)
     c = (a + b) / 2
     v = b - a
     R = v.to_track_quat("Z", "Y").to_matrix()
-    B.box(mat, c, (s, s * 0.8, v.length), R)
+    (builder or B).box(mat, c, (s, s * 0.8, v.length), R)
 
 
 def arch_brackets(x, y, z_top, mat="bleu_poteau", reach=0.45, drop=0.55):
@@ -725,27 +855,39 @@ def corrugated(name, p00, p10, p01, p11, mat, pitch=0.076, amp=0.014, seg=6, lif
     Lu = max((p10 - p00).length, (p11 - p01).length)
     Lv = max((p01 - p00).length, (p11 - p10).length)
     nu = max(2, int(Lu / pitch) * seg)
-    nv = max(2, int(Lv / 0.4))
+    nv = max(4, int(Lv / 0.12))
     nrm = (p10 - p00).cross(p01 - p00)
     if nrm.length < 1e-6:
         nrm = (p11 - p10).cross(p01 - p10)
     nrm.normalize()
     if nrm.z < 0:
         nrm = -nrm
-    verts, faces = [], []
+    verts, faces, uvs = [], [], []
     waves = Lu / pitch
+    bumps = [(random.random(), random.random(), random.uniform(-0.025, 0.02), random.uniform(0.08, 0.25))
+             for _ in range(random.randint(1, 4))]
+    lift0 = random.choice([0, 0, 0, 1]) * random.uniform(0.01, 0.045)
+    lift1 = random.choice([0, 0, 0, 1]) * random.uniform(0.01, 0.045)
     for j in range(nv + 1):
         v = j / nv
         for i in range(nu + 1):
             u = i / nu
             p = (p00 * (1 - u) + p10 * u) * (1 - v) + (p01 * (1 - u) + p11 * u) * v
             off = amp * math.sin(2 * math.pi * u * waves) + lift - sag * math.sin(math.pi * v) * math.sin(math.pi * u)
+            for bu, bv, ba, br in bumps:
+                off += ba * math.exp(-((u - bu) ** 2 + (v - bv) ** 2) / (br * br))
+            off += (lift0 * (1 - u) ** 3 + lift1 * u ** 3) * (1 - v) ** 2
             verts.append(p + nrm * off)
+            uvs.append((u, v))
     for j in range(nv):
         for i in range(nu):
             a = j * (nu + 1) + i
             faces.append((a, a + 1, a + nu + 2, a + nu + 1))
     ob = mesh_object(name, verts, faces, mat, smooth=True)
+    uvl = ob.data.uv_layers.new(name="UVMap")
+    for poly in ob.data.polygons:
+        for li in poly.loop_indices:
+            uvl.data[li].uv = uvs[ob.data.loops[li].vertex_index]
     md = ob.modifiers.new("epaisseur", "SOLIDIFY")
     md.thickness = 0.0015
     return ob
@@ -1131,25 +1273,6 @@ def build_roofs():
         brace((x1m - 0.02, y0, ez2), (x1m - 0.02, yr2, rz2), "bois_sombre", 0.08)
 
 
-def build_props():
-    # sacs et jarres à gauche
-    for i, (x, y) in enumerate([(-0.75, -1.3), (-0.4, -1.75), (-0.85, -0.6), (-1.15, -1.1)]):
-        sack(f"sac_{i}", x, y, 0.14, 0.33)
-    for i, (x, y, z, s) in enumerate([(-0.2, -0.55, 0.14, 1.0), (0.25, -0.5, 0.14, 0.95), (-0.05, -1.05, 0.14, 1.05),
-                                       (0.05, -0.7, 0.68, 0.9), (0.35, -1.0, 0.14, 0.9)]):
-        jar(f"jarre_{i}", x, y, z, s)
-    # bac à ordures vert
-    bx, by = 20.4, 0.7
-    B.aabb("vert_bac", bx - 0.5, bx + 0.5, by - 0.62, by + 0.62, 0.3, 1.25)
-    B.aabb("vert_bac", bx - 0.55, bx + 0.55, by - 0.67, by + 0.67, 1.25, 1.32)
-    for dx in (-0.4, 0.4):
-        for dy in (-0.5, 0.5):
-            B.aabb("bois_sombre", bx + dx - 0.05, bx + dx + 0.05, by + dy - 0.05, by + dy + 0.05, 0.12, 0.3)
-    # deuxième bac en façade
-    B.aabb("vert_bac", 19.35, 20.2, -1.0, -0.3, 0.14, 1.05)
-    B.aabb("vert_bac", 19.32, 20.23, -1.03, -0.27, 1.05, 1.1)
-
-
 def build_awnings():
     # stores en toile sous la galerie du 2e
     for x0, x1 in ((7.5, 9.4), (10.3, 13.4), (15.55, 17.4)):
@@ -1161,30 +1284,199 @@ def build_awnings():
     cloth("store_g", 1.2, 2.9, -1.5, 7.55, 0.4, "toile_beige", folds=0.03, sag=0.05)
 
 
+def cable(name, anchors, sag=0.25, r=0.007, mat="cable"):
+    """Câble électrique en chaînette passant par une liste de points d'ancrage."""
+    pts = []
+    for a, b in zip(anchors, anchors[1:]):
+        a, b = Vector(a), Vector(b)
+        for k in range(24):
+            t = k / 24
+            p = a.lerp(b, t)
+            p.z -= sag * (a - b).length / 4 * 4 * t * (1 - t)
+            pts.append(p)
+    pts.append(Vector(anchors[-1]))
+    cu = bpy.data.curves.new(name, "CURVE")
+    cu.dimensions = "3D"
+    cu.bevel_depth = r
+    cu.bevel_resolution = 2
+    sp = cu.splines.new("POLY")
+    sp.points.add(len(pts) - 1)
+    for p, q in zip(sp.points, pts):
+        p.co = (q.x, q.y, q.z, 1.0)
+    ob = bpy.data.objects.new(name, cu)
+    ob.data.materials.append(MATS[mat])
+    SCENE.collection.objects.link(ob)
+    return ob
+
+
+def jerrycan(x, y, z, mat="plastique_jaune", rot=0.0):
+    R = Matrix.Rotation(rot, 3, "Z")
+    B.box(mat, (x, y, z + 0.2), (0.3, 0.17, 0.38), R)
+    B.box(mat, Vector((x, y, z + 0.42)) + R @ Vector((0.04, 0, 0)), (0.14, 0.04, 0.05), R)
+    B.box(mat, Vector((x, y, z + 0.42)) + R @ Vector((-0.1, 0, 0)), (0.05, 0.05, 0.06), R)
+
+
+def bucket(name, x, y, z, mat="plastique_bleu", s=1.0):
+    lathe(name, [(0.0, 0.0), (0.12 * s, 0.0), (0.15 * s, 0.3 * s), (0.155 * s, 0.31 * s), (0.14 * s, 0.31 * s),
+                 (0.11 * s, 0.03 * s), (0.0, 0.03 * s)], mat, (x, y, z), segs=24, cap=False)
+
+
+def barrel(name, x, y, z, mat="plastique_bleu"):
+    lathe(name, [(0.0, 0.0), (0.27, 0.0), (0.29, 0.08), (0.29, 0.8), (0.27, 0.88), (0.0, 0.88)], mat, (x, y, z),
+          segs=32, cap=False)
+
+
+def chair(x, y, z, mat="plastique_blanc", rot=0.0, tip=0.0):
+    R = Matrix.Rotation(rot, 3, "Z") @ Matrix.Rotation(tip, 3, "X")
+    c = Vector((x, y, z))
+    B.box(mat, c + R @ Vector((0, 0, 0.43)), (0.44, 0.42, 0.03), R)
+    B.box(mat, c + R @ Vector((0, 0.2, 0.68)), (0.42, 0.03, 0.42), R @ Matrix.Rotation(-0.12, 3, "X"))
+    for dx in (-0.19, 0.19):
+        for dy in (-0.18, 0.18):
+            B.box(mat, c + R @ Vector((dx, dy, 0.21)), (0.035, 0.035, 0.43), R)
+
+
+def crate(x, y, z, mat="bois_gris", rot=0.0, s=(0.5, 0.35, 0.3)):
+    R = Matrix.Rotation(rot, 3, "Z")
+    sx, sy, sz = s
+    c = Vector((x, y, z))
+    for k in range(3):
+        zz = 0.04 + k * sz / 3
+        for sgn in (-1, 1):
+            B.box(mat, c + R @ Vector((0, sgn * sy / 2, zz + sz / 8)), (sx, 0.015, sz / 4), R)
+            B.box(mat, c + R @ Vector((sgn * sx / 2, 0, zz + sz / 8)), (0.015, sy, sz / 4), R)
+    B.box(mat, c + R @ Vector((0, 0, 0.01)), (sx, sy, 0.02), R)
+
+
+def plant(name, x, y, z, s=1.0):
+    jar(name + "_pot", x, y, z, 0.6 * s)
+    leaves_cluster(name, [(Vector((x, y, z + 0.55 * s)), 0.3 * s)], 180, 0.09 * s, "feuillage_clair")
+
+
+def leaves_cluster(name, clusters, n_per, size, mat):
+    verts, faces = [], []
+    for c, rad in clusters:
+        for _ in range(n_per):
+            d = Vector((random.gauss(0, 1), random.gauss(0, 1), random.gauss(0, 1))).normalized()
+            p = c + d * rad * random.random() ** 0.35
+            q = Euler((random.uniform(0, 6.3), random.uniform(0, 6.3), random.uniform(0, 6.3))).to_matrix()
+            s = size * random.uniform(0.6, 1.3)
+            b = len(verts)
+            for dx, dy in ((-0.5, 0), (0, -0.25), (0.5, 0), (0, 0.25)):
+                verts.append(p + q @ Vector((dx * s, dy * s, 0)))
+            faces.append((b, b + 1, b + 2, b + 3))
+    return mesh_object(name, verts, faces, mat)
+
+
+def stones(x0, x1, y0, y1, z, n, mat="beton", smax=0.08):
+    for _ in range(n):
+        s = random.uniform(0.02, smax)
+        B.box(mat, (random.uniform(x0, x1), random.uniform(y0, y1), z + s * 0.3),
+              (s * random.uniform(0.6, 1.4), s * random.uniform(0.6, 1.4), s * random.uniform(0.4, 0.9)),
+              Euler((random.uniform(-0.5, 0.5), random.uniform(-0.5, 0.5), random.uniform(0, 3))).to_matrix())
+
+
+def build_props():
+    # sacs et jarres empilés à gauche (comme sur la référence)
+    for i, (x, y, z) in enumerate([(-0.75, -1.3, 0.14), (-0.4, -1.8, 0.14), (-0.85, -0.6, 0.14), (-1.2, -1.1, 0.14),
+                                   (-0.6, -1.0, 0.55), (-1.0, -1.6, 0.14), (-0.3, -2.3, 0.14)]):
+        sack(f"sac_{i}", x, y, z, random.uniform(0.3, 0.38))
+    for i, (x, y, z, s) in enumerate([(-0.2, -0.55, 0.14, 1.0), (0.25, -0.5, 0.14, 0.95), (-0.05, -1.05, 0.14, 1.05),
+                                       (0.05, -0.7, 0.68, 0.9), (0.35, -1.0, 0.14, 0.9), (-0.45, -0.35, 0.14, 1.1),
+                                       (0.3, -0.75, 0.66, 0.85)]):
+        jar(f"jarre_{i}", x, y, z, s)
+    # bacs à ordures verts
+    bx, by = 20.4, 0.7
+    B.aabb("vert_bac", bx - 0.5, bx + 0.5, by - 0.62, by + 0.62, 0.3, 1.25)
+    B.box("vert_bac", (bx, by, 1.3), (1.1, 1.34, 0.06), Matrix.Rotation(0.06, 3, "X"))
+    for dx in (-0.4, 0.4):
+        for dy in (-0.5, 0.5):
+            B.aabb("bois_sombre", bx + dx - 0.05, bx + dx + 0.05, by + dy - 0.05, by + dy + 0.05, 0.12, 0.3)
+    B.aabb("vert_bac", 19.35, 20.2, -1.0, -0.3, 0.14, 1.05)
+    B.box("vert_bac", (19.77, -0.65, 1.09), (0.92, 0.76, 0.05), Matrix.Rotation(-0.05, 3, "Y"))
+    stones(19.2, 21.0, -1.6, 1.6, 0.13, 25, "terre", 0.1)
+
+    # galerie du 1er étage
+    z = Z1 + 0.03
+    chair(8.1, -0.7, z, "plastique_blanc", 0.4)
+    chair(14.1, -0.8, z, "plastique_vert", -0.3)
+    jerrycan(10.6, -0.25, z, "plastique_jaune", 0.2)
+    jerrycan(10.95, -0.3, z, "plastique_jaune", -0.1)
+    jerrycan(16.9, -0.3, z, "plastique_jaune", 0.5)
+    bucket("seau_1", 12.3, -0.4, z, "plastique_bleu")
+    bucket("seau_2", 18.0, -1.2, z, "plastique_rouge", 0.9)
+    crate(17.7, -0.45, z, rot=0.3)
+    crate(17.7, -0.45, z + 0.3, rot=0.1)
+    plant("plante_1", 6.95, -1.3, z, 1.0)
+    plant("plante_2", 19.3, -1.3, z, 1.1)
+    plant("plante_3", 1.6, -0.6, z, 0.9)
+    # galerie gauche du 2e
+    z = Z2L + 0.03
+    chair(3.6, -0.8, z, "plastique_blanc", -0.5)
+    plant("plante_4", 0.4, -1.2, z, 0.9)
+    plant("plante_5", 6.1, -1.2, z, 1.0)
+    bucket("seau_3", 5.3, -0.3, z, "plastique_jaune", 0.8)
+    # terrasse
+    z = Z2 + 0.04
+    for i, (x, y, m, r) in enumerate([(13.4, 5.9, "plastique_jaune", 0.1), (13.75, 6.0, "plastique_jaune", -0.3),
+                                      (14.1, 5.85, "plastique_bleu", 0.2), (12.6, 0.4, "plastique_jaune", 1.2)]):
+        jerrycan(x, y, z, m, r)
+    barrel("fut_1", 19.0, 6.3, z, "plastique_bleu")
+    barrel("fut_2", 18.35, 6.4, z, "plastique_rouge")
+    chair(16.9, 5.9, z, "plastique_blanc", 2.6)
+    chair(17.4, 6.2, z, "plastique_blanc", 2.9)
+    crate(12.6, 6.3, z, rot=0.0)
+    crate(12.6, 6.3, z + 0.3, rot=0.2)
+    crate(12.6, 5.85, z, rot=-0.1)
+    bucket("seau_4", 14.4, 0.6, z, "plastique_rouge")
+    for i, (x, y) in enumerate([(15.0, 6.3), (14.6, 6.5)]):
+        sack(f"sac_t{i}", x, y, z, 0.3)
+    stones(12.2, 19.5, -1.5, 6.9, Z2 + 0.035, 40, "terre", 0.06)
+
+    # rue : tabourets, caisses, pierres, gravats
+    chair(9.6, -1.4, 0.14, "plastique_vert", 0.7)
+    crate(13.0, -1.0, 0.14, rot=0.15)
+    jerrycan(15.6, -1.2, 0.14, "plastique_jaune", 1.0)
+    bucket("seau_5", 15.9, -1.0, 0.14, "plastique_bleu", 1.0)
+    stones(-1.5, 21.5, -3.3, -0.8, 0.13, 120, "beton", 0.06)
+    stones(-6.0, 26.0, -9.0, -3.5, 0.0, 160, "terre", 0.07)
+
+    # électricité : compteurs, câbles le long de la façade et vers la terrasse
+    B.aabb("plastique_blanc", 6.75, 7.05, -0.12, 0.0, 1.8, 2.2)
+    B.aabb("plastique_blanc", 19.75, 19.85, 1.6, 1.9, 1.8, 2.2)
+    cable("cable_1", [(0.3, -0.12, 2.9), (6.6, -0.12, 2.92), (12.0, -0.12, 2.9), (19.6, -0.12, 2.92)], sag=0.12)
+    cable("cable_2", [(0.3, -0.18, 2.95), (19.6, -0.18, 2.95)], sag=0.06)
+    cable("cable_3", [(6.9, -0.08, 2.2), (6.9, -0.12, 2.9)], sag=0.0)
+    cable("cable_4", [(19.6, -1.6, 6.1), (19.8, 1.75, 2.2)], sag=0.35)
+    cable("cable_5", [(12.2, -1.55, 6.15), (19.6, -1.6, 6.1)], sag=0.25)
+
+
 TREES = []
 
 
+def tree(i, x, y, s, mat="feuillage"):
+    lathe(f"tronc_{i}", [(0.28 * s / 4, 0), (0.22 * s / 4, s * 0.8), (0.12 * s / 4, s * 1.3)], "bois_sombre",
+          (x, y, 0), segs=12)
+    TREES.append(bpy.data.objects[f"tronc_{i}"])
+    clusters = []
+    tb = Builder()
+    for k in range(9):
+        a = random.uniform(0, 6.3)
+        rr = random.uniform(0.2, 0.75) * s * 0.55
+        c = Vector((x + math.cos(a) * rr, y + math.sin(a) * rr, s * random.uniform(1.15, 1.75)))
+        clusters.append((c, s * random.uniform(0.3, 0.45)))
+        brace((x, y, s * 0.9), c, "bois_sombre", 0.09 * s / 4, builder=tb)
+    TREES.extend(tb.finish(bevel=0))
+    ob = leaves_cluster(f"feuilles_{i}", clusters, 900, 0.2, mat)
+    TREES.append(ob)
+
+
 def build_trees():
-    """Arbres simples en arrière-plan (vue 3/4 et vue de dessus)."""
-    for i, (x, y, s) in enumerate([(-4.5, 10, 3.6), (-7, 5, 3.0), (25, 11, 3.8), (26, 6, 3.2), (-2, 15, 4.0), (21, 16, 4.2), (10, 17, 4.5)]):
-        lathe(f"tronc_{i}", [(0.25, 0), (0.18, s * 1.2)], "bois_sombre", (x, y, 0), segs=10)
-        for k in range(14):
-            r = s * random.uniform(0.22, 0.38)
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=4, radius=r,
-                                                  location=(x + random.gauss(0, 0.45) * s * 0.5,
-                                                            y + random.gauss(0, 0.45) * s * 0.5,
-                                                            s * 1.35 + random.gauss(0, 0.3) * s * 0.5))
-            ob = bpy.context.active_object
-            md = ob.modifiers.new("d", "DISPLACE")
-            tx = bpy.data.textures.new(f"arb_{i}_{k}", "CLOUDS")
-            tx.noise_scale = 0.12
-            md.texture = tx
-            md.strength = 0.45
-            for p in ob.data.polygons:
-                p.use_smooth = True
-            ob.data.materials.append(MATS["feuillage"])
-            TREES.append(ob)
-        TREES.append(bpy.data.objects[f"tronc_{i}"])
+    """Arbres en arrière-plan (vues 3/4 et dessus) : feuillage en milliers de feuilles."""
+    for i, (x, y, s) in enumerate([(-4.5, 10, 3.6), (-7, 5, 3.0), (25, 11, 3.8), (26, 6, 3.2), (-2, 15, 4.0),
+                                   (21, 16, 4.2), (10, 17, 4.5), (-3.5, -1.0, 3.4)]):
+        tree(i, x, y, s, "feuillage" if i % 2 else "feuillage_clair")
+
 
 
 # ----------------------------------------------------------------------------
@@ -1211,7 +1503,7 @@ def setup_world():
             except Exception:
                 pass
     bg_light = nt.nodes.new("ShaderNodeBackground")
-    bg_light.inputs["Strength"].default_value = 0.16
+    bg_light.inputs["Strength"].default_value = 0.11
     nt.links.new(sky.outputs[0], bg_light.inputs["Color"])
     # fond vu par la caméra : dégradé bleu pâle comme sur la référence
     tc = nt.nodes.new("ShaderNodeTexCoord")
@@ -1235,12 +1527,12 @@ def setup_world():
     nt.links.new(ms.outputs[0], out.inputs["Surface"])
 
     sun = bpy.data.lights.new("soleil", "SUN")
-    sun.energy = 6.0
+    sun.energy = 7.0
     sun.angle = math.radians(1.2)
-    sun.color = (1.0, 0.9, 0.78)
+    sun.color = (1.0, 0.83, 0.64)
     ob = bpy.data.objects.new("soleil", sun)
     SCENE.collection.objects.link(ob)
-    direction = Vector((0.55, -0.72, 0.62)).normalized()   # soleil devant, à droite, mi-hauteur
+    direction = Vector((-0.42, -0.62, 0.78)).normalized()   # soleil haut, devant à gauche (ombres des galeries)
     ob.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
 
 
@@ -1325,11 +1617,11 @@ def build_all():
     build_right_block()
     build_closure()
     build_props()
+    build_trees()
     B.finish()
     build_roofs()
     B.finish()
     build_awnings()
-    build_trees()
     setup_world()
     for name, (loc, tgt, lens, ortho, ratio, shift) in VIEWS.items():
         add_camera("cam_" + name, loc, tgt, lens, ortho, shift)
