@@ -6,7 +6,7 @@ droite en terrasse avec citernes), galeries à balustres, stores en toile, rez-d
 
 Tout est généré par **un seul script Python** (`build_batiment.py`) : géométrie, matériaux
 procéduraux (aucune texture externe), lumière et les 4 caméras des vues de référence.
-`batiment.blend` est la scène déjà construite (stockée avec Git LFS).
+`batiment.blend` est la scène déjà construite, prête à ouvrir dans Blender.
 
 ## Rendus
 
