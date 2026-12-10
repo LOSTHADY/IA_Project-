@@ -35,6 +35,8 @@ ap.add_argument("--out", default=os.path.join(os.path.dirname(os.path.abspath(__
 ap.add_argument("--blend", default="")
 ap.add_argument("--gpu", action="store_true")
 ap.add_argument("--suffix", default="")
+ap.add_argument("--textures", default="", help="dossier créé par textures.py (textures scannées)")
+ap.add_argument("--passes", action="store_true", help="exporte profondeur + normales pour ControlNet")
 ARGS = ap.parse_args(argv)
 
 # ----------------------------------------------------------------------------
@@ -558,6 +560,114 @@ def build_materials():
     mat_leaves("feuillage_clair", "3a4a1c", "8a9440")
     mat_rubber("cable")
     mat_concrete("terre", "7d6650")
+
+
+# ----------------------------------------------------------------------------
+# Textures scannées (optionnel) : superposées aux matériaux procéduraux
+# ----------------------------------------------------------------------------
+TEX_USE = {
+    # matériau : (rôles possibles, taille d'un motif en m, force de superposition, force du relief)
+    "bois_brun": (["bois"], 1.2, 1.0, 0.6), "bois_sombre": (["bois"], 1.2, 0.9, 0.6),
+    "bois_gris": (["bois"], 1.2, 1.0, 0.6),
+    "bleu_mur": (["peinture", "bois"], 1.6, 0.9, 0.5), "bleu_poteau": (["peinture", "bois"], 1.2, 0.8, 0.5),
+    "turquoise": (["peinture", "bois"], 1.4, 0.9, 0.5), "turquoise_rdc": (["peinture", "bois"], 1.6, 0.9, 0.5),
+    "jaune": (["peinture", "bois"], 1.6, 0.9, 0.5), "vert_bac": (["peinture", "rouille"], 1.0, 0.8, 0.4),
+    "tole_rouille": (["tole", "rouille"], 1.6, 0.85, 0.35), "tole_bleue": (["tole", "rouille"], 1.6, 0.7, 0.3),
+    "tole_vieille": (["tole", "rouille"], 1.6, 0.9, 0.35), "store_metal": (["rouille", "tole"], 1.2, 0.5, 0.25),
+    "enduit": (["enduit", "beton"], 2.0, 1.0, 0.7), "beton": (["beton"], 2.0, 0.9, 0.6),
+    "socle_turquoise": (["beton"], 1.5, 0.8, 0.5), "trottoir": (["beton"], 1.5, 0.6, 0.4),
+    "asphalte": (["asphalte"], 3.0, 1.0, 0.6), "terre": (["terre", "beton"], 1.0, 0.9, 0.5),
+}
+
+
+def _find_map(folder, short):
+    for ext in ("jpg", "png", "exr"):
+        f = os.path.join(folder, f"{short}.{ext}")
+        if os.path.exists(f):
+            return f
+    return None
+
+
+def apply_textures(tex_dir):
+    """Insère les textures (box mapping, sans UV) dans les matériaux existants : la couleur
+    scannée est superposée (Overlay) à la couleur calibrée, la rugosité est mélangée et la carte
+    de hauteur s'ajoute au relief procédural."""
+    if not tex_dir or not os.path.isdir(tex_dir):
+        return
+    used = 0
+    for mname, (roles, size, amount, bstr) in TEX_USE.items():
+        m = MATS.get(mname)
+        role = next((r for r in roles if os.path.isdir(os.path.join(tex_dir, r))), None)
+        if m is None or role is None:
+            continue
+        folder = os.path.join(tex_dir, role)
+        nt = m.node_tree
+        bsdf = next((n for n in nt.nodes if n.bl_idname == "ShaderNodeBsdfPrincipled"), None)
+        if bsdf is None:
+            continue
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        mp = nt.nodes.new("ShaderNodeMapping")
+        mp.inputs["Scale"].default_value = (1 / size, 1 / size, 1 / size)
+        mp.inputs["Location"].default_value = (random.random(), random.random(), random.random())
+        nt.links.new(tc.outputs["Object"], mp.inputs["Vector"])
+
+        def img(path, noncolor):
+            n = nt.nodes.new("ShaderNodeTexImage")
+            n.image = bpy.data.images.load(path, check_existing=True)
+            if noncolor:
+                n.image.colorspace_settings.name = "Non-Color"
+            n.projection = "BOX"
+            n.projection_blend = 0.3
+            nt.links.new(mp.outputs[0], n.inputs["Vector"])
+            return n
+
+        d = _find_map(folder, "diff")
+        if d:
+            tex = img(d, False)
+            sock = bsdf.inputs["Base Color"]
+            src = sock.links[0].from_socket if sock.is_linked else None
+            mx = nt.nodes.new("ShaderNodeMix")
+            mx.data_type = "RGBA"
+            mx.blend_type = "OVERLAY"
+            N.sock(mx, "Factor_Float").default_value = amount
+            if src is not None:
+                nt.links.new(src, N.sock(mx, "A_Color"))
+            else:
+                N.sock(mx, "A_Color").default_value = sock.default_value
+            nt.links.new(tex.outputs["Color"], N.sock(mx, "B_Color"))
+            nt.links.new(N.sock(mx, "Result_Color", out=True), sock)
+        r = _find_map(folder, "rough")
+        if r:
+            tex = img(r, True)
+            sock = bsdf.inputs["Roughness"]
+            src = sock.links[0].from_socket if sock.is_linked else None
+            mix = nt.nodes.new("ShaderNodeMath")
+            mix.operation = "MULTIPLY_ADD"     # 0.5 * texture + 0.5 * procédural
+            nt.links.new(tex.outputs["Color"], mix.inputs[0])
+            mix.inputs[1].default_value = 0.5
+            half = nt.nodes.new("ShaderNodeMath")
+            half.operation = "MULTIPLY"
+            half.inputs[1].default_value = 0.5
+            if src is not None:
+                nt.links.new(src, half.inputs[0])
+            else:
+                half.inputs[0].default_value = sock.default_value
+            nt.links.new(half.outputs[0], mix.inputs[2])
+            nt.links.new(mix.outputs[0], sock)
+        h = _find_map(folder, "disp")
+        if h:
+            tex = img(h, True)
+            sock = bsdf.inputs["Normal"]
+            src = sock.links[0].from_socket if sock.is_linked else None
+            bp = nt.nodes.new("ShaderNodeBump")
+            bp.inputs["Strength"].default_value = bstr
+            bp.inputs["Distance"].default_value = 0.02
+            nt.links.new(tex.outputs["Color"], bp.inputs["Height"])
+            if src is not None:
+                nt.links.new(src, bp.inputs["Normal"])
+            nt.links.new(bp.outputs["Normal"], sock)
+        used += 1
+    print(f"TEXTURES appliquées à {used} matériaux depuis {tex_dir}")
 
 
 # ----------------------------------------------------------------------------
@@ -1610,6 +1720,7 @@ def setup_render(samples):
 
 def build_all():
     build_materials()
+    apply_textures(ARGS.textures)
     build_ground_and_street()
     build_ground_floor()
     build_floor1()
@@ -1644,10 +1755,86 @@ def render(view, samples, res, outdir):
         print("RENDU", SCENE.render.filepath)
 
 
+DEPTH_RANGE = {"front": (44.0, 60.0), "side": (36.0, 64.0), "three_quarter": (16.0, 58.0), "top": (49.5, 60.5)}
+
+
+def render_passes(res, outdir):
+    """Cartes pour ControlNet : profondeur (proche = blanc) et normales en espace caméra."""
+    outdir = os.path.join(outdir, "controlnet")
+    os.makedirs(outdir, exist_ok=True)
+    SCENE.render.engine = "CYCLES"
+    SCENE.cycles.samples = 16
+    SCENE.cycles.use_denoising = False
+    SCENE.cycles.use_adaptive_sampling = False
+    try:
+        SCENE.view_settings.view_transform = "Raw"
+    except Exception:
+        SCENE.view_settings.view_transform = "Standard"
+    SCENE.view_settings.look = "None"
+    SCENE.view_settings.exposure = 0.0
+    # monde noir
+    w = bpy.data.worlds.new("noir")
+    w.use_nodes = True
+    w.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.0
+    SCENE.world = w
+    for ob in bpy.data.objects:
+        if ob.type == "LIGHT":
+            ob.hide_render = True
+
+    def override(kind, near=1.0, far=100.0):
+        m = bpy.data.materials.new(f"pass_{kind}")
+        m.use_nodes = True
+        nt = m.node_tree
+        nt.nodes.clear()
+        em = nt.nodes.new("ShaderNodeEmission")
+        out = nt.nodes.new("ShaderNodeOutputMaterial")
+        nt.links.new(em.outputs[0], out.inputs["Surface"])
+        if kind == "depth":
+            cd = nt.nodes.new("ShaderNodeCameraData")
+            mr = nt.nodes.new("ShaderNodeMapRange")
+            mr.inputs[1].default_value = near
+            mr.inputs[2].default_value = far
+            mr.inputs[3].default_value = 1.0
+            mr.inputs[4].default_value = 0.0
+            nt.links.new(cd.outputs["View Z Depth"], mr.inputs[0])
+            nt.links.new(mr.outputs[0], em.inputs["Color"])
+        else:
+            geo = nt.nodes.new("ShaderNodeNewGeometry")
+            vt = nt.nodes.new("ShaderNodeVectorTransform")
+            vt.vector_type = "NORMAL"
+            vt.convert_from = "WORLD"
+            vt.convert_to = "CAMERA"
+            nt.links.new(geo.outputs["Normal"], vt.inputs[0])
+            vm = nt.nodes.new("ShaderNodeVectorMath")
+            vm.operation = "MULTIPLY_ADD"
+            vm.inputs[1].default_value = (0.5, 0.5, -0.5)
+            vm.inputs[2].default_value = (0.5, 0.5, 0.5)
+            nt.links.new(vt.outputs[0], vm.inputs[0])
+            nt.links.new(vm.outputs[0], em.inputs["Color"])
+        return m
+
+    vl = SCENE.view_layers[0]
+    for name in VIEWS:
+        ratio = VIEWS[name][4]
+        SCENE.camera = bpy.data.objects["cam_" + name]
+        for ob in TREES:
+            ob.hide_render = name in ("front", "side")
+        SCENE.render.resolution_x = res
+        SCENE.render.resolution_y = int(res / ratio)
+        for kind in ("depth", "normal"):
+            vl.material_override = override(kind, *DEPTH_RANGE[name])
+            SCENE.render.filepath = os.path.join(outdir, f"{name}_{kind}.png")
+            bpy.ops.render.render(write_still=True)
+            print("PASSE", SCENE.render.filepath)
+    vl.material_override = None
+
+
 if __name__ == "__main__":
     build_all()
     if ARGS.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(ARGS.blend))
         print("BLEND", ARGS.blend)
-    if ARGS.view != "none":
+    if ARGS.passes:
+        render_passes(ARGS.res, ARGS.out)
+    elif ARGS.view != "none":
         render(ARGS.view, ARGS.samples, ARGS.res, ARGS.out)

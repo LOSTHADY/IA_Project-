@@ -21,6 +21,23 @@ procéduraux (aucune texture externe), lumière et les 4 caméras des vues de r�
 La retouche (étalonnage chaud, contraste, vignettage, netteté, grain) se fait avec
 `python post.py renders/*.png`.
 
+## Version photoréaliste (Google Colab, sans carte graphique chez soi)
+
+[![Ouvrir dans Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/LOSTHADY/ia_project-/blob/batiment-3d/batiment-3d/photoreal_colab.ipynb)
+
+Le notebook `photoreal_colab.ipynb` utilise la carte graphique gratuite de Colab pour :
+
+1. télécharger des textures scannées Poly Haven (`textures.py`, licence CC0) ;
+2. faire le rendu Blender Cycles sur GPU (512 échantillons, 2400 px) avec ces textures ;
+3. appliquer une passe IA photoréaliste : SDXL (RealVisXL) en img2img, guidé par ControlNet
+   profondeur (exportée de Blender) et contours. La géométrie reste celle du modèle ;
+4. télécharger toutes les images dans un zip.
+
+Dans Colab : *Exécution → Modifier le type d'exécution → GPU T4*, puis *Tout exécuter*.
+
+Les cartes ControlNet des 4 vues sont aussi dans `renders/controlnet/`
+(`*_depth.png`, `*_normal.png`, `*_edges.png`), utilisables dans ComfyUI ou tout autre outil.
+
 ## Relancer chez soi
 
 Avec Blender 4.2 ou plus récent (testé sur 5.3) :
@@ -36,7 +53,8 @@ blender --background --python build_batiment.py -- --view none --blend batiment.
 Ou sans installer Blender : `pip install bpy` puis `python build_batiment.py --view front --samples 64`.
 
 Options : `--view front|side|three_quarter|top|all|none`, `--samples`, `--res` (largeur en px),
-`--out` (dossier), `--blend` (chemin du .blend), `--gpu`.
+`--out` (dossier), `--blend` (chemin du .blend), `--gpu`, `--textures textures`
+(textures scannées téléchargées par `python textures.py`), `--passes` (cartes ControlNet).
 
 ## Organisation du script
 
