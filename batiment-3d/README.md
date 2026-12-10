@@ -16,27 +16,24 @@ procéduraux (aucune texture externe), lumière et les 4 caméras des vues de r�
 | Côté droit | `renders/side.png` | `renders/side_final.jpg` |
 | 3/4 | `renders/three_quarter.png` | `renders/three_quarter_final.jpg` |
 | Dessus | `renders/top.png` | `renders/top_final.jpg` |
+| Gros plan rez-de-chaussée | `renders/detail.png` | `renders/detail_final.jpg` |
 
 `renders/comparaison.jpg` met la référence et le modèle côte à côte.
 La retouche (étalonnage chaud, contraste, vignettage, netteté, grain) se fait avec
 `python post.py renders/*.png`.
 
-## Version photoréaliste (Google Colab, sans carte graphique chez soi)
+## Rendu haute qualité sur Google Colab (sans carte graphique chez soi)
 
-[![Ouvrir dans Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/LOSTHADY/ia_project-/blob/batiment-3d/batiment-3d/photoreal_colab.ipynb)
+[![Ouvrir dans Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/LOSTHADY/ia_project-/blob/batiment-3d/batiment-3d/rendu_colab.ipynb)
 
-Le notebook `photoreal_colab.ipynb` utilise la carte graphique gratuite de Colab pour :
+Rendu 3D pur, sans IA générative. Le notebook `rendu_colab.ipynb` utilise la carte graphique gratuite de Colab pour :
 
 1. télécharger des textures scannées Poly Haven (`textures.py`, licence CC0) ;
-2. faire le rendu Blender Cycles sur GPU (512 échantillons, 2400 px) avec ces textures ;
-3. appliquer une passe IA photoréaliste : SDXL (RealVisXL) en img2img, guidé par ControlNet
-   profondeur (exportée de Blender) et contours. La géométrie reste celle du modèle ;
-4. télécharger toutes les images dans un zip.
+2. les superposer aux matériaux du modèle (`--textures`) et faire le rendu Cycles des 5 vues
+   (1024 échantillons, 3000 px) ;
+3. télécharger les images et la scène `.blend` texturée dans un zip.
 
 Dans Colab : *Exécution → Modifier le type d'exécution → GPU T4*, puis *Tout exécuter*.
-
-Les cartes ControlNet des 4 vues sont aussi dans `renders/controlnet/`
-(`*_depth.png`, `*_normal.png`, `*_edges.png`), utilisables dans ComfyUI ou tout autre outil.
 
 ## Relancer chez soi
 
@@ -54,7 +51,7 @@ Ou sans installer Blender : `pip install bpy` puis `python build_batiment.py --v
 
 Options : `--view front|side|three_quarter|top|all|none`, `--samples`, `--res` (largeur en px),
 `--out` (dossier), `--blend` (chemin du .blend), `--gpu`, `--textures textures`
-(textures scannées téléchargées par `python textures.py`), `--passes` (cartes ControlNet).
+(textures scannées téléchargées par `python textures.py`).
 
 ## Organisation du script
 
@@ -77,6 +74,9 @@ Options : `--view front|side|three_quarter|top|all|none`, `--samples`, `--res` (
 - Vie quotidienne : bidons, seaux, fûts, chaises en plastique, caisses, plantes en pot,
   sacs et jarres, câbles électriques et compteurs, pierres et gravats.
 - Arbres en milliers de feuilles (visibles sur les vues 3/4 et de dessus).
+- Volets entrouverts, rideaux, vitres sales, carreaux remplacés par du carton, stores froissés
+  cloués en quelques points, faîtières pliées, sable accumulé au pied des murs et des bordures,
+  touffes d'herbes sèches.
 
 ## Pour aller plus loin
 

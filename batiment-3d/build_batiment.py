@@ -231,13 +231,18 @@ def weather(t, col, ao_dist=0.5, ground=1.3, strength=0.6, dust=0.55, edges=0.35
     """Vieillissement générique : crasse dans les creux, remontées au sol, coulures,
     poussière sur les faces tournées vers le ciel, usure claire des arêtes saillantes."""
     # crasse d'occlusion
-    ao = lum(t, t.ao(ao_dist))
-    c = t.mix(1.0, col, t.maprange(ao, 0.25, 1.0, 1 - strength, 1.0), "MULTIPLY")
+    ao = lum(t, t.ao(ao_dist * 1.5))
+    c = t.mix(1.0, col, t.maprange(ao, 0.2, 1.0, 1 - strength, 1.0), "MULTIPLY")
+    ao2 = lum(t, t.ao(0.06))
+    c = t.mix(1.0, c, t.maprange(ao2, 0.3, 1.0, 0.35, 1.0), "MULTIPLY")
     # remontées terreuses au pied
     z = t.sep(t.coord()).outputs[2]
     foot = t.math("MULTIPLY", t.maprange(z, 0.0, ground, 1.0, 0.0),
                   t.maprange(t.noise(3.0, 6.0, 0.6, t.coord((2, 2, 6))), 0.3, 0.7, 0.55, 1.0))
-    c = t.mix(foot, c, srgb("6b5440"))
+    c = t.mix(t.math("MULTIPLY", foot, 1.2), c, srgb("5e4836"))
+    # taches d'eau / crasse par grandes plaques
+    blot = t.noise(0.9, 10.0, 0.66, t.coord((1, 1, 0.5)))
+    c = t.mix(t.maprange(blot, 0.58, 0.75, 0.0, 0.45), c, srgb("2e241b"))
     # coulures verticales (sombres) et coulures de rouille
     st = t.noise(2.5, 5.0, 0.6, t.coord((16, 16, 0.5)))
     c = t.mix(1.0, c, t.maprange(st, 0.42, 0.8, 1.0, 1.0 - streaks), "MULTIPLY")
@@ -273,10 +278,10 @@ def wood_color(t, base, dark, light):
     fis = t.noise(1.0, 3.0, 0.5, t.coord((90, 90, 0.8)))
     c = t.mix(t.maprange(fis, 0.62, 0.68, 0.0, 0.8), c, srgb("1d140e"))   # fentes sombres
     isl = t.island()
-    var = t.maprange(isl, 0.0, 1.0, 0.6, 1.3)
+    var = t.maprange(isl, 0.0, 1.0, 0.5, 1.35)
     c = t.mix(1.0, c, t.math("ADD", var, 0.0), "MULTIPLY")
     gray = t.noise(1.2, 4.0, 0.55, t.coord())
-    c = t.mix(t.maprange(gray, 0.4, 0.75, 0.0, 0.32), c, srgb("7d7366"))  # bois grisé par le soleil
+    c = t.mix(t.maprange(gray, 0.3, 0.7, 0.05, 0.5), c, srgb("6f675c"))  # bois grisé par le soleil
     h = t.math("ADD", grain, t.math("MULTIPLY", t.maprange(fis, 0.62, 0.68, 0.0, -1.5), 1.0))
     return c, h
 
@@ -297,7 +302,7 @@ def mat_painted(name, paint, base="6e4a2c", dark="3b2716", light="9a7148", peel=
     m, t = new_mat(name)
     wood, grain = wood_color(t, srgb(base), srgb(dark), srgb(light))
     pv = t.noise(0.7, 4.0, 0.55, t.coord())
-    pcol = t.mix(t.maprange(pv, 0.25, 0.8, 0.0, 0.4), srgb(paint), srgb(fade))
+    pcol = t.mix(t.maprange(pv, 0.3, 0.75, 0.0, 0.6), srgb(paint), srgb(fade))
     isl = t.island()
     pcol = t.mix(t.maprange(isl, 0.0, 1.0, 0.0, 0.3), pcol, srgb(fade))
     # anciennes couches de peinture sous la couche actuelle
@@ -309,6 +314,8 @@ def mat_painted(name, paint, base="6e4a2c", dark="3b2716", light="9a7148", peel=
     m2 = t.maprange(pm, peel, peel + 0.03, 0.0, 1.0)         # couche de surface
     c = t.mix(m1, wood, under)
     c = t.mix(m2, c, pcol)
+    band = t.math("MULTIPLY", t.math("MULTIPLY", m2, t.math("SUBTRACT", 1.0, m2)), 4.0)
+    c = t.mix(t.math("MULTIPLY", band, 0.7), c, srgb("24190f"))   # liseré sombre des écaillures
     # grandes taches brunes (rouille, eau) et salissures
     st = t.noise(1.0, 9.0, 0.62, t.coord((1, 1, 0.6)))
     c = t.mix(t.maprange(st, 0.55, 0.7, 0.0, stains), c, srgb("6b4b2e"))
@@ -331,6 +338,10 @@ def mat_metal(name, galv="8d9aa3", rust="623a22", rust2="85502e", amount=0.5, pa
     rnd = t.objrand()
     gv = t.noise(1.5, 5.0, 0.55, t.coord())
     base = t.mix(t.maprange(gv, 0.25, 0.75, 0.0, 1.0), srgb(galv), srgb("6a6e70"))
+    vo = t.n("ShaderNodeTexVoronoi")
+    vo.inputs["Scale"].default_value = 30.0
+    t.link(t.coord(), vo.inputs["Vector"])
+    base = t.mix(0.18, base, t.o(vo, "Color"), "OVERLAY")   # paillettes de galvanisation
     if painted:
         base = t.mix(0.85, base, srgb(painted))
     rv = t.noise(6.0, 8.0, 0.6, t.coord())
@@ -434,10 +445,10 @@ def mat_asphalt(name):
     oil = t.noise(1.2, 4.0, 0.6, t.coord())
     c = t.mix(t.maprange(oil, 0.68, 0.75, 0.0, 0.6), c, srgb("1e1c1a"))
     y = t.sep(t.coord()).outputs[1]
-    dust = t.math("MULTIPLY", t.maprange(y, -7.0, -3.4, 0.0, 0.7),
+    dust = t.math("MULTIPLY", t.maprange(y, -5.5, -3.4, 0.0, 0.55),
                   t.maprange(t.noise(1.5, 6.0, 0.6, t.coord()), 0.3, 0.7, 0.2, 1.0))
     c = t.mix(dust, c, srgb("8e7358"))
-    far = t.maprange(t.noise(0.15, 3.0, 0.5, t.coord()), 0.4, 0.6, 0.0, 0.6)
+    far = t.maprange(t.noise(0.15, 3.0, 0.5, t.coord()), 0.55, 0.7, 0.0, 0.35)
     c = t.mix(far, c, srgb("5e4a38"))
     crack = t.n("ShaderNodeTexVoronoi")
     crack.feature = "DISTANCE_TO_EDGE"
@@ -467,7 +478,10 @@ def mat_plastic(name, col, rough=0.45, dust=0.7):
 def mat_fabric(name, col, stain="8a6f45"):
     m, t = new_mat(name)
     s = t.noise(3.0, 8.0, 0.6, t.coord())
-    c = t.mix(t.maprange(s, 0.5, 0.75, 0.0, 0.65), srgb(col), srgb(stain))
+    c = t.mix(t.maprange(s, 0.45, 0.75, 0.0, 0.8), srgb(col), srgb(stain))
+    drip = t.noise(2.5, 5.0, 0.6, t.coord((12, 12, 0.7)))
+    c = t.mix(t.maprange(drip, 0.5, 0.75, 0.0, 0.5), c, srgb("4a3a28"))
+    c = t.mix(1.0, c, t.maprange(lum(t, t.ao(0.15)), 0.3, 1.0, 0.45, 1.0), "MULTIPLY")
     c = t.mix(1.0, c, t.maprange(t.noise(2.0, 4.0, 0.6, t.coord((10, 10, 0.8))), 0.4, 0.8, 1.0, 0.8), "MULTIPLY")
     weave = t.noise(400.0, 2.0, 0.5, t.coord())
     p = t.bsdf(c, 0.95, spec=0.2, normal=t.bump(weave, 0.15, 0.001))
@@ -521,15 +535,37 @@ def mat_rubber(name, col="141414"):
     return m
 
 
+def mat_glass(name):
+    m, t = new_mat(name)
+    dirt = t.noise(3.0, 8.0, 0.6, t.coord())
+    streak = t.noise(2.0, 5.0, 0.6, t.coord((14, 14, 0.6)))
+    d = t.math("MAXIMUM", t.maprange(dirt, 0.4, 0.75, 0.0, 0.8), t.maprange(streak, 0.55, 0.8, 0.0, 0.5))
+    c = t.mix(d, srgb("0d1012"), srgb("7a6a55"))
+    r = t.maprange(d, 0.0, 0.8, 0.04, 0.75)
+    p = t.bsdf(c, r, spec=0.9)
+    t.out(t.o(p))
+    return m
+
+
+def mat_sand(name):
+    m, t = new_mat(name)
+    v = t.noise(3.0, 8.0, 0.6, t.coord())
+    c = t.ramp(v, [(0.3, srgb("8b7356")), (0.6, srgb("a88f70")), (0.85, srgb("c2aa88"))])
+    g = t.noise(250.0, 2.0, 0.5, t.coord())
+    c = t.mix(t.maprange(g, 0.6, 0.8, 0.0, 0.5), c, srgb("5a4a3a"))
+    t.out(t.o(t.bsdf(c, 0.97, normal=t.bump(g, 0.4, 0.003), spec=0.2)))
+    return m
+
+
 def build_materials():
     # couleurs calées sur la référence (médianes mesurées sur l'image)
-    mat_wood("bois_brun", "86583a", "45301f", "b9875a")
+    mat_wood("bois_brun", "765038", "3a281b", "a47c58")
     mat_wood("bois_sombre", "3a2c22", "1b1511", "5e4a38", grime_s=0.5)
     mat_wood("bois_gris", "7a6e60", "443b32", "a39684")
-    mat_painted("bleu_mur", "587a7e", fade="97a5a3", peel=0.33, scale=2.5)
-    mat_painted("bleu_poteau", "557f85", fade="98aeae", peel=0.36)
-    mat_painted("turquoise", "3f8f97", fade="86b0b0", peel=0.31, scale=3.0)
-    mat_painted("turquoise_rdc", "37777a", fade="78a09f", peel=0.33, scale=2.5, grime_s=0.75)
+    mat_painted("bleu_mur", "587a7e", fade="a3aea9", peel=0.37, scale=2.5, grime_s=0.75)
+    mat_painted("bleu_poteau", "557f85", fade="a9b9b4", peel=0.4, grime_s=0.75)
+    mat_painted("turquoise", "3f8f97", fade="9fbcb8", peel=0.37, scale=3.0, grime_s=0.75)
+    mat_painted("turquoise_rdc", "37777a", fade="98b2ad", peel=0.38, scale=2.5, grime_s=0.85)
     mat_painted("jaune", "d29a38", fade="dfbf80", peel=0.34, scale=2.4)
     mat_painted("vert_bac", "6a6e2e", base="5a4a2a", fade="9c9c5e", peel=0.38, scale=4.0)
     mat_metal("tole_rouille", galv="a39d98", rust="6e4126", rust2="94603a", amount=0.42)
@@ -559,6 +595,12 @@ def build_materials():
     mat_leaves("feuillage")
     mat_leaves("feuillage_clair", "3a4a1c", "8a9440")
     mat_rubber("cable")
+    mat_glass("verre")
+    mat_flat("carton", "8a7457", 0.95)
+    mat_fabric("rideau_rouge", "8a3a2c", stain="5a2a20")
+    mat_fabric("rideau_vert", "4f6b4a", stain="3a4a30")
+    mat_sand("sable")
+    mat_leaves("herbe", "6b6a3a", "b0a46a")
     mat_concrete("terre", "7d6650")
 
 
@@ -760,12 +802,14 @@ class Wall:
     def w(self, u, d, z):
         return self.O + self.U * u + self.V * d + self.Z * z
 
-    def box(self, mat, u, d, z, su, sd, sz, tilt=0.0, roll=0.0):
+    def box(self, mat, u, d, z, su, sd, sz, tilt=0.0, roll=0.0, yaw=0.0):
         R = self.M
         if tilt:
             R = R @ Matrix.Rotation(tilt if not self.flip else -tilt, 3, "X")
         if roll:
             R = R @ Matrix.Rotation(roll, 3, "Y")
+        if yaw:
+            R = R @ Matrix.Rotation(yaw, 3, "Z")
         B.box(mat, self.w(u, d, z), (su, sd, sz), R)
 
 
@@ -785,7 +829,7 @@ def _subtract(z0, z1, holes):
     return [s for s in segs if s[1] - s[0] > 0.01]
 
 
-def plank_wall(wall, u0, u1, z0, z1, mat, openings=(), plank=0.17, gap=0.007, thick=0.03, jitter=0.006,
+def plank_wall(wall, u0, u1, z0, z1, mat, openings=(), plank=0.17, gap=0.011, thick=0.03, jitter=0.007,
                horizontal=False):
     """Mur de planches verticales (ou horizontales) en évitant les ouvertures (u0,u1,z0,z1)."""
     if not horizontal:
@@ -852,7 +896,20 @@ def opening(wall, u0, u1, z0, z1, kind, mat="turquoise", frame="bois_sombre", th
                 z += 0.065
     elif kind in ("shutter", "door"):
         n = 2 if w > 0.7 else 1
-        for i in range(n):
+        open_leaf = kind == "shutter" and not wall.flip and random.random() < 0.4
+        if open_leaf:
+            # vantail droit ouvert vers l'extérieur, intérieur sombre et rideau visibles
+            lw = w / n
+            th = math.radians(random.uniform(70, 115))
+            for k in range(max(1, int(lw / 0.11))):
+                sk = (k + 0.5) * lw / max(1, int(lw / 0.11))
+                wall.box(mat, u1 - sk * math.cos(th), din - 0.02 - sk * math.sin(th), zc, lw / max(1, int(lw / 0.11)) - 0.006,
+                         0.03, h - 0.02, yaw=math.pi + th)
+            curtain(wall, u1 - lw, u1, z0, z1, din + 0.12)
+            n_closed = n - 1
+        else:
+            n_closed = n
+        for i in range(n_closed):
             a = u0 + i * w / n
             b = a + w / n
             pu = a
@@ -882,9 +939,26 @@ def opening(wall, u0, u1, z0, z1, kind, mat="turquoise", frame="bois_sombre", th
         # volet intérieur entrouvert
         wall.box("bois_sombre", u0 + w * 0.3, din + 0.25, zc, w * 0.5, 0.03, h * 0.9)
     elif kind == "window":
-        wall.box("interieur", uc, din + 0.1, zc, w, 0.02, h)
+        curtain(wall, u0, u1, z0, z1, din + 0.1)
+        wall.box("verre", uc, din + 0.005, zc, w, 0.006, h)
         wall.box(frame, uc, din, zc, 0.05, 0.04, h)
         wall.box(frame, uc, din, zc + h * 0.1, w, 0.04, 0.05)
+        if random.random() < 0.3:   # carreau cassé remplacé par du carton
+            wall.box("carton", uc - w / 4, din - 0.002, zc - h / 4, w / 2 - 0.04, 0.004, h / 2 - 0.06)
+
+
+def curtain(wall, u0, u1, z0, z1, d):
+    """Rideau froncé derrière une ouverture (plis = lames décalées)."""
+    mat = random.choice(["toile_blanche", "linge_mauve", "toile_beige", "rideau_rouge", "rideau_vert"])
+    cover = random.uniform(0.45, 1.0)
+    uu, ue = u0, u0 + (u1 - u0) * cover
+    k = 0
+    while uu < ue - 0.01:
+        pw = 0.05
+        wall.box(mat, uu + pw / 2, d + 0.025 * math.sin(k * 1.7) + 0.02, (z0 + z1) / 2 - 0.02, pw + 0.01, 0.01,
+                 z1 - z0 - 0.04, yaw=0.5 * math.sin(k * 1.7 + 0.8))
+        uu += pw
+        k += 1
 
 
 # ----------------------------------------------------------------------------
@@ -1093,18 +1167,30 @@ def sack(name, x, y, z, s=0.35):
     ob.data.materials.append(MATS["sac_jute"])
 
 
-def cloth(name, x0, x1, y, z_top, drop, mat, axis="x", folds=0.04, sag=0.08, nu=40, nv=10):
-    """Toile suspendue (store, banderole, linge)."""
+def cloth(name, x0, x1, y, z_top, drop, mat, axis="x", folds=0.04, sag=0.08, nu=None, nv=None):
+    """Toile suspendue (store, banderole, linge) : clouée en quelques points, plis qui partent
+    des clous, rides aléatoires, ventre vers l'extérieur, bas effiloché."""
+    L = abs(x1 - x0)
+    nu = nu or max(30, int(L * 45))
+    nv = nv or max(12, int(drop * 45))
+    pins = max(2, int(L / 0.55) + 1)
+    k = folds / 0.04
+    waves = [(random.uniform(0.004, 0.014) * k, random.uniform(4, 18), random.uniform(-8, 8), random.uniform(0, 6.3))
+             for _ in range(10)]
     verts, faces = [], []
-    ph = random.uniform(0, 6)
     for j in range(nv + 1):
         v = j / nv
         for i in range(nu + 1):
             u = i / nu
             along = x0 + (x1 - x0) * u
-            z = z_top - drop * v - sag * math.sin(math.pi * u) * (0.3 + v) * 0.6
-            z += 0.03 * math.sin(u * 23 + ph) * v
-            off = folds * math.sin(u * (x1 - x0) * 9 + ph) * (0.3 + 0.7 * v) + 0.06 * v * v
+            top_sag = 0.035 * abs(math.sin(math.pi * u * (pins - 1)))
+            z = z_top - top_sag * (1 - 0.6 * v) - drop * v - sag * math.sin(math.pi * u) * v * 0.6
+            off = 0.018 * k * math.cos(2 * math.pi * u * (pins - 1)) * (1 - v) ** 1.5
+            for amp, ku, kv, ph in waves:
+                off += amp * math.sin(ku * along + kv * v * drop + ph) * (0.25 + 0.75 * v)
+            off += 0.07 * v * v * math.sin(math.pi * u)
+            if j == nv:
+                z += random.uniform(-0.025, 0.01)
             if axis == "x":
                 verts.append((along, y - off, z))
             else:
@@ -1113,7 +1199,64 @@ def cloth(name, x0, x1, y, z_top, drop, mat, axis="x", folds=0.04, sag=0.08, nu=
         for i in range(nu):
             a = j * (nu + 1) + i
             faces.append((a, a + 1, a + nu + 2, a + nu + 1))
+    ob = mesh_object(name, verts, faces, mat, smooth=True)
+    md = ob.modifiers.new("epaisseur", "SOLIDIFY")
+    md.thickness = 0.003
+    return ob
+
+
+def ridge_cap(x0, x1, yr, rz, slope, mat):
+    """Faîtière : tôle pliée en deux pans."""
+    for th, dy in ((math.pi + slope, -1), (-slope, 1)):
+        d = Vector((0, dy * math.cos(slope), -math.sin(slope)))
+        c = Vector(((x0 + x1) / 2, yr, rz + 0.045)) + d * 0.12
+        B.box(mat, c, (x1 - x0, 0.25, 0.006), Matrix.Rotation(th, 3, "X"))
+
+
+def mound(name, p0, p1, width, height, mat="sable", side=1):
+    """Bourrelet de sable / poussière le long d'une ligne (pied de mur, bordure)."""
+    p0, p1 = Vector(p0), Vector(p1)
+    L = (p1 - p0).length
+    t = (p1 - p0).normalized()
+    nrm = Vector((-t.y, t.x, 0)) * side
+    nu, nv = max(8, int(L * 12)), 8
+    ph = [random.uniform(0, 6.3) for _ in range(3)]
+    verts, faces = [], []
+    for i in range(nu + 1):
+        u = i / nu
+        amp = 0.55 + 0.25 * math.sin(u * L * 1.3 + ph[0]) + 0.2 * math.sin(u * L * 3.7 + ph[1])
+        wloc = width * (0.7 + 0.3 * math.sin(u * L * 0.9 + ph[2]))
+        for j in range(nv + 1):
+            v = j / nv
+            p = p0 + t * (u * L) + nrm * (v * wloc)
+            z = p0.z + height * amp * (1 - v) ** 2 * (0.9 + 0.2 * random.random())
+            verts.append((p.x, p.y, z))
+    for i in range(nu):
+        for j in range(nv):
+            a = i * (nv + 1) + j
+            faces.append((a, a + 1, a + nv + 2, a + nv + 1))
     return mesh_object(name, verts, faces, mat, smooth=True)
+
+
+def grass(name, spots, mat="herbe", n=14, hmax=0.3):
+    """Touffes d'herbes sèches : lames fines légèrement courbées."""
+    verts, faces = [], []
+    for (x, y, z) in spots:
+        for _ in range(n):
+            a = random.uniform(0, 6.3)
+            r = random.uniform(0, 0.08)
+            bx, by = x + math.cos(a) * r, y + math.sin(a) * r
+            h = random.uniform(0.3, 1.0) * hmax
+            lean = Vector((math.cos(a), math.sin(a), 0)) * random.uniform(0.02, 0.12)
+            side = Vector((-math.sin(a), math.cos(a), 0)) * 0.006
+            base = len(verts)
+            pts = [Vector((bx, by, z)) + lean * (k / 3) ** 2 + Vector((0, 0, h * k / 3)) for k in range(4)]
+            for k, p in enumerate(pts):
+                w = (1 - k / 3)
+                verts += [p - side * w, p + side * w]
+            for k in range(3):
+                faces.append((base + 2 * k, base + 2 * k + 1, base + 2 * k + 3, base + 2 * k + 2))
+    return mesh_object(name, verts, faces, mat)
 
 
 # ----------------------------------------------------------------------------
@@ -1363,7 +1506,7 @@ def build_roofs():
     sheet_roof("toit_g_ar", (xrr, yb, ez), (xl, yb, ez), (xrr, yr, rz), (xridge, yr, rz), mats_old)
     sheet_roof("toit_g_croupe", (xl, yb, ez), (xl, yf, ez), (xridge, yr, rz), (xridge, yr, rz), mats_old, sheet_w=0.7)
     # faîtage
-    B.box("tole_vieille", ((xridge + xrr) / 2, yr, rz + 0.04), (xrr - xridge, 0.35, 0.05))
+    ridge_cap(xridge, xrr, yr, rz, math.atan2(rz - ez, yr - yf), "tole_vieille")
     # chevrons + rives
     for x in [xl + 0.3 + i * 0.55 for i in range(14)]:
         if xridge + 0.15 < x < xrr:
@@ -1376,7 +1519,11 @@ def build_roofs():
     mats = ["tole_rouille", "tole_bleue", "tole_rouille", "tole_bleue", "tole_rouille"]
     sheet_roof("toit_m_av", (x0m, yf2, ez2), (x1m, yf2, ez2), (x0m, yr2, rz2), (x1m, yr2, rz2), mats, sheet_l=1.35)
     sheet_roof("toit_m_ar", (x1m, yb2, ez2), (x0m, yb2, ez2), (x1m, yr2, rz2), (x0m, yr2, rz2), mats, sheet_l=1.35)
-    B.box("tole_rouille", ((x0m + x1m) / 2, yr2, rz2 + 0.04), (x1m - x0m, 0.3, 0.05))
+    ridge_cap(x0m, x1m, yr2, rz2, math.atan2(rz2 - ez2, yr2 - yf2), "tole_rouille")
+    # pannes visibles sous les débords
+    for yy in (yf2 + 0.15, yf2 + 0.9):
+        zz = ez2 + (yy - yf2) / (yr2 - yf2) * (rz2 - ez2) - 0.07
+        B.aabb("bois_sombre", x0m, x1m, yy - 0.04, yy + 0.04, zz - 0.08, zz)
     B.aabb("bois_sombre", x0m, x1m, yf2 - 0.02, yf2 + 0.05, ez2 - 0.18, ez2 - 0.02)
     # bandeau de rive sur le pignon
     for sgn, y0 in ((1, yf2), (-1, yb2)):
@@ -1386,10 +1533,10 @@ def build_roofs():
 def build_awnings():
     # stores en toile sous la galerie du 2e
     for x0, x1 in ((7.5, 9.4), (10.3, 13.4), (15.55, 17.4)):
-        cloth(f"store_{x0}", x0, x1, -1.58, Z2 - 0.32, 0.62, "toile_beige", folds=0.05, sag=0.07)
+        cloth(f"store_{x0}", x0, x1, -1.58, Z2 - 0.32, 0.62, "toile_beige", folds=0.055, sag=0.08)
     # banderoles sous la galerie du 1er
     for x0, x1, m in ((6.62, 9.4, "toile_blanche"), (10.25, 13.4, "toile_beige"), (14.6, 17.6, "toile_beige")):
-        cloth(f"banderole_{x0}", x0, x1, -1.7, Z1 - 0.3, 0.42, m, folds=0.02, sag=0.04)
+        cloth(f"banderole_{x0}", x0, x1, -1.7, Z1 - 0.3, 0.42, m, folds=0.06, sag=0.05)
     # toile au 2e étage gauche
     cloth("store_g", 1.2, 2.9, -1.5, 7.55, 0.4, "toile_beige", folds=0.03, sag=0.05)
 
@@ -1551,6 +1698,21 @@ def build_props():
     stones(-1.5, 21.5, -3.3, -0.8, 0.13, 120, "beton", 0.06)
     stones(-6.0, 26.0, -9.0, -3.5, 0.0, 160, "terre", 0.07)
 
+    # sable accumulé : pied du socle, bordure côté rue, pied du mur latéral, coins de terrasse
+    mound("sable_socle", (6.7, -0.72, 0.14), (19.6, -0.72, 0.14), 0.45, 0.05, side=-1)
+    mound("sable_escalier", (1.0, -2.08, 0.14), (5.6, -2.08, 0.14), 0.35, 0.04, side=-1)
+    mound("sable_bordure", (-1.6, -3.3, 0.14), (21.3, -3.3, 0.14), 0.4, 0.035, side=-1)
+    mound("sable_route", (-6.0, -3.46, 0.0), (26.0, -3.46, 0.0), 0.45, 0.035, side=-1)
+    mound("sable_cote", (19.72, -0.1, 0.12), (19.72, 7.0, 0.12), 0.5, 0.06, side=-1)
+    mound("sable_terrasse", (12.15, 6.95, Z2 + 0.035), (19.65, 6.95, Z2 + 0.035), 0.3, 0.03, side=-1)
+    spots = [(random.uniform(-1.5, 21.3), -3.33 + random.uniform(-0.04, 0.06), 0.13) for _ in range(28)]
+    spots += [(random.uniform(-6, 26), -3.5 - random.uniform(0, 0.3), 0.0) for _ in range(40)]
+    spots += [(19.72 + random.uniform(0, 0.25), random.uniform(0, 7), 0.12) for _ in range(12)]
+    spots += [(random.uniform(6.7, 19.5), -0.74, 0.14) for _ in range(10)]
+    spots += [(random.uniform(0.5, 6.5), -0.02, 0.14) for _ in range(6)]
+    grass("herbes", spots)
+    grass("herbes_toit", [(random.uniform(-0.3, 6.8), -1.85, 7.66) for _ in range(6)], n=8, hmax=0.15)
+
     # électricité : compteurs, câbles le long de la façade et vers la terrasse
     B.aabb("plastique_blanc", 6.75, 7.05, -0.12, 0.0, 1.8, 2.2)
     B.aabb("plastique_blanc", 19.75, 19.85, 1.6, 1.9, 1.8, 2.2)
@@ -1638,11 +1800,11 @@ def setup_world():
 
     sun = bpy.data.lights.new("soleil", "SUN")
     sun.energy = 7.0
-    sun.angle = math.radians(1.2)
+    sun.angle = math.radians(1.6)
     sun.color = (1.0, 0.83, 0.64)
     ob = bpy.data.objects.new("soleil", sun)
     SCENE.collection.objects.link(ob)
-    direction = Vector((-0.42, -0.62, 0.78)).normalized()   # soleil haut, devant à gauche (ombres des galeries)
+    direction = Vector((-0.7, -0.52, 0.62)).normalized()   # soleil haut, devant à gauche (ombres des galeries)
     ob.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
 
 
@@ -1669,6 +1831,7 @@ VIEWS = {
     "side": ((60.0, 3.3, 5.0), (0.0, 3.3, 5.0), 115, None, 606 / 497, (0, 0.0)),
     "three_quarter": ((25.0, -17.5, 11.0), (9.4, 2.2, 4.3), 30, None, 848 / 524, (0, 0)),
     "top": ((10.2, 2.7, 60.0), (10.2, 2.7, 0.0), 50, 25.0, 688 / 524, (0, 0)),
+    "detail": ((9.6, -9.0, 1.75), (11.6, 0.0, 3.0), 30, None, 16 / 10, (0, 0)),
 }
 
 
@@ -1684,8 +1847,9 @@ def setup_render(samples):
     except Exception:
         pass
     cy.max_bounces = 6
-    cy.diffuse_bounces = 3
-    cy.glossy_bounces = 2
+    cy.diffuse_bounces = 4
+    cy.glossy_bounces = 3
+    cy.blur_glossy = 0.5
     cy.transparent_max_bounces = 4
     cy.caustics_reflective = False
     cy.caustics_refractive = False
@@ -1706,7 +1870,7 @@ def setup_render(samples):
     vs = SCENE.view_settings
     try:
         vs.view_transform = "AgX"
-        vs.look = "AgX - Medium High Contrast"
+        vs.look = "AgX - High Contrast"
     except Exception:
         try:
             vs.view_transform = "Filmic"
@@ -1755,7 +1919,7 @@ def render(view, samples, res, outdir):
         print("RENDU", SCENE.render.filepath)
 
 
-DEPTH_RANGE = {"front": (44.0, 60.0), "side": (36.0, 64.0), "three_quarter": (16.0, 58.0), "top": (49.5, 60.5)}
+DEPTH_RANGE = {"detail": (6.0, 20.0), "front": (44.0, 60.0), "side": (36.0, 64.0), "three_quarter": (16.0, 58.0), "top": (49.5, 60.5)}
 
 
 def render_passes(res, outdir):
