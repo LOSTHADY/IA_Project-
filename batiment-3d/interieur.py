@@ -16,7 +16,7 @@ Accès            : porte du hall -> escalier A -> palier -> galerie de façade 
 
 GL, GR = 0.74, 0.60                 # sols du RDC : partie gauche, boutiques
 F1, F2L, F2M = 3.23, 5.83, 6.43     # sols finis des étages
-C0, C1L, C1R, C2L, C2M = 2.98, 5.58, 6.15, 7.55, 8.45   # sous-faces des plafonds
+C0, C1L, C1R, C2L, C2M = 2.98, 5.58, 6.15, 7.9, 8.45   # sous-faces des plafonds
 
 TREMIE_A = (5.45, 6.45, 2.66, 6.30)   # escalier A : RDC -> 1er (monte vers la façade)
 TREMIE_B = (0.15, 0.95, 1.30, 4.94)   # escalier B : 1er -> 2e gauche (monte vers l'arrière)
@@ -202,7 +202,7 @@ def mat_net(name):
     tr = t.n("ShaderNodeBsdfTransparent")
     p = t.bsdf(srgb("e6e6e0"), 0.9)
     ms = t.n("ShaderNodeMixShader")
-    ms.inputs[0].default_value = 0.22
+    ms.inputs[0].default_value = 0.09
     t.link(tr.outputs[0], ms.inputs[1])
     t.link(t.o(p), ms.inputs[2])
     t.out(ms.outputs[0])
@@ -225,6 +225,9 @@ def build_interior_materials():
     mat_wax("pagne_1", ["e0662a", "1d3f8a", "f2c84a", "2a8a5a"], 4.0)
     mat_wax("pagne_2", ["2a7a3a", "f0d040", "c02a2a", "1a1a1a"], 5.0)
     mat_wax("pagne_3", ["6a2a8a", "e8b84a", "2a2a6a", "e86a8a"], 3.5)
+    mat_wax("pagne_4", ["1f2f6a", "3a5ab0", "d8d0c0", "1a1a3a"], 6.0)          # indigo / bazin
+    mat_wax("pagne_5", ["c8402a", "f0a020", "2a2a2a", "f0e0c0"], 5.0)
+    mat_stripes("pagne_6", ["e0b020", "1a6a3a", "c02a2a", "1a1a1a", "e0b020", "2a4a9a"], 9.0)   # tissage rayé
     mat_fabric("mousse", "d8cfb8", stain="a89878")
     mat_fabric("fauteuil", "6e2f2a", stain="4a2420")
     mat_fabric("fauteuil_2", "3a4f6a", stain="2a3448")
@@ -240,11 +243,12 @@ def build_interior_materials():
     mat_plastic("ecran", "050506", 0.08, dust=0.1)
     mat_plastic("bouteille_gaz", "2f5c8f", 0.4)
     mat_fabric("sac_ciment", "a59f90", stain="7a7468")
+    mat_stripes("sac_riz", ["e8e4d8", "e8e4d8", "e8e4d8", "c23a2a", "e8e4d8", "e8e4d8", "2a5aa8", "e8e4d8"], 4.0, 0.85)
     mat_concrete("grain", "c9b27a")
     mat_emit("ampoule", "fff1d8", 40.0)
     mat_emit("neon", "eef6ff", 25.0)
     mat_net("moustiquaire")
-    mat_wax("poster", ["2a6ab0", "e8e0d0", "c03030", "f0c030"], 2.0)
+    mat_wax("poster", ["6a7f96", "d8d0c0", "9a5a4a", "c8b070"], 2.0)
 
 
 # ----------------------------------------------------------------------------
@@ -303,7 +307,7 @@ def partition(axis, fixed, a0, a1, z0, z1, mat, doors=(), t=0.1, door_mat="porte
         if i in curtains:
             mat_c = random.choice(["pagne_1", "pagne_2", "pagne_3", "rideau_rouge"])
             cloth(f"rideau_porte_{axis}_{fixed:.2f}_{s0:.2f}", s0, s1, fixed, top - 0.02, hd - 0.12, mat_c, axis=axis,
-                  folds=0.03, sag=0.02, nu=24, nv=20)
+                  folds=0.07, sag=0.02, nu=48, nv=40)
         else:
             ob = door_leaf(wall, s0 + 0.005, s1 - 0.005, z0 + 0.01, top - 0.01, door_mat, 0.0, hinge="left",
                            panel=False)
@@ -420,7 +424,8 @@ def mosquito_net(name, x, y, zc, zb, w=1.6, l=2.1):
     for k in range(1, 9):
         t = k / 8
         prof.append((0.18 + t * (max(w, l) / 2 - 0.1), -0.12 - t * (zc - zb - 0.12)))
-    ob = lathe(name, [(r, z) for r, z in prof], "moustiquaire", (x, y, zc), segs=32, cap=False)
+    ob = lathe(name, [(r, z) for r, z in prof], "moustiquaire", (0, 0, 0), segs=48, cap=False)
+    ob.location = (x, y, zc)                      # échelle appliquée autour du lit, pas de l'origine
     ob.scale = (w / max(w, l), l / max(w, l), 1.0)
     return ob
 
@@ -533,14 +538,18 @@ def fill_bottles(f, z, w, d, hmax, i):
         x += 0.08
 
 
+PAGNES = ["pagne_1", "pagne_2", "pagne_3", "pagne_4", "pagne_5", "pagne_6"]
+
+
 def fill_rolls(f, z, w, d, hmax, i):
-    """Rouleaux de tissu couchés."""
+    """Rouleaux de pagnes couchés (motifs wax, bazin, tissage rayé)."""
     n = int(w / 0.13)
     for k in range(n):
-        r = 0.055
-        f.c("tissus_varies", -w / 2 + 0.07 + k * 0.13, 0, z + r, r, d * 0.95, rx=math.pi / 2, seg=12)
+        r = random.uniform(0.045, 0.06)
+        f.c(random.choice(PAGNES), -w / 2 + 0.07 + k * 0.13, random.uniform(-0.02, 0.02), z + r, r, d * 0.95,
+            rx=math.pi / 2, seg=16)
         if hmax > 0.25 and random.random() < 0.6:
-            f.c("tissus_varies", -w / 2 + 0.13 + k * 0.13, 0, z + 3 * r, r, d * 0.95, rx=math.pi / 2, seg=12)
+            f.c(random.choice(PAGNES), -w / 2 + 0.13 + k * 0.13, 0, z + 3 * r, r, d * 0.95, rx=math.pi / 2, seg=16)
 
 
 def fill_paint(f, z, w, d, hmax, i):
@@ -705,8 +714,7 @@ def garment_rail(x0, x1, y, z, h=1.75):
     while x < x1 - 0.2:
         w = random.uniform(0.3, 0.45)
         cloth(f"habit_{x0:.1f}_{k}", x, x + w, y, z + h - 0.03, random.uniform(0.7, 1.1),
-              random.choice(["pagne_1", "pagne_2", "pagne_3", "linge_blanc", "linge_mauve"]), folds=0.02, sag=0.01,
-              nu=10, nv=14)
+              random.choice(PAGNES + ["linge_blanc"]), folds=0.03, sag=0.01, nu=16, nv=24)
         x += w * 0.55
         k += 1
 
@@ -764,7 +772,7 @@ def build_back_walls():
     plank_wall(wb, 0.0, X1, Z1 - 0.2, Z2, "bois_gris", [o[:4] for o in o1], plank=0.2)
     for o in o1:
         opening(wb, *o[:4], o[4], mat="bois_brun")
-    plank_wall(wb, -0.1, 6.9, Z2, 7.6, "bois_gris", [(3.3, 4.1, 6.5, 7.3)], plank=0.2)
+    plank_wall(wb, -0.1, 6.9, Z2, 7.95, "bois_gris", [(3.3, 4.1, 6.5, 7.3)], plank=0.2)
     opening(wb, 3.3, 4.1, 6.5, 7.3, "louvre", mat="bois_brun")
     plank_wall(wb, 6.9, XM, Z2, 8.5, "bleu_mur", [(9.0, 9.9, 7.0, 7.9)], plank=0.21)
     opening(wb, 9.0, 9.9, 7.0, 7.9, "shutter", mat="bois_sombre")
@@ -804,7 +812,7 @@ def build_structure():
     partition("y", 3.95, 0.0, YB, F1, C1L, "int_jaune", doors=[(1.0, 1.85)], opened=[75])
     partition("x", 3.6, 0.95, 3.95, F1, C1L, "int_jaune", doors=[(2.6, 3.4)], curtains=[0])
     partition("y", XL, 0.0, YB, F1, C1R, "int_rose")
-    partition("x", 3.6, XL, XM, F1, C1R, "int_rose", doors=[(7.6, 8.4), (10.4, 11.2)], opened=[60], curtains=[1])
+    partition("x", 3.6, XL, XM, F1, C1R, "int_rose", doors=[(7.6, 8.4), (10.4, 11.2)], curtains=[0, 1])
     partition("y", 9.6, 3.6, YB, F1, C1R, "int_bleu")
     partition("y", XM, 0.0, YB, F1, C1R, "int_blanc")
     partition("y", 13.2, 0.0, YB, F1, C1R, "int_vert")
@@ -833,218 +841,6 @@ def build_floors_finish():
     natte(14.0, 15.9, 0.8, 3.2, z + 0.004)
     B.aabb("lino", 1.05, 6.8, 0.0, YB, F2L, F2L + 0.002)
     B.aabb("lino", 6.95, XM - 0.05, 0.0, YB, F2M, F2M + 0.002)
-
-
-def furnish_rdc():
-    # --- céréales et condiments
-    z = GL
-    counter(2.2, 1.55, z, 0, 2.2, 0.6, 0.95)
-    B.box("metal_alu", (2.6, 1.55, z + 1.04), (0.3, 0.25, 0.06))         # balance
-    B.cyl("metal_alu", (2.6, 1.55, z + 1.1), 0.14, 0.02, seg=16)
-    for i, (x, y, zz) in enumerate([(0.85, 2.8, 0), (0.85, 3.5, 0), (0.85, 4.2, 0), (0.85, 4.9, 0), (0.85, 5.6, 0),
-                                     (0.85, 3.15, 0.5), (0.85, 3.85, 0.5), (0.85, 4.55, 0.5), (0.85, 5.25, 0.5)]):
-        sack(f"RDC_sac_{i}", x, y, z + zz, 0.34)
-    for i, (x, y) in enumerate([(1.8, 3.0), (2.5, 3.0), (3.2, 3.0)]):
-        B.cyl("sac_jute", (x, y, z + 0.3), 0.22, 0.6, seg=14)
-        B.cyl("grain", (x, y, z + 0.61), 0.2, 0.02, seg=14)
-    shelf(2.3, D - 0.42, z, 180, 2.6, 0.38, 2.0, 5, fill=fill_cans)
-    for i, x in enumerate((1.5, 2.1)):
-        basin(x, 2.2, z, 0.26, 0.12, "plastique_rouge")
-        B.cyl("grain", (x, 2.2, z + 0.125), 0.24, 0.01, seg=16)
-    bulb("cereales", 2.2, 3.4, C0)
-    poster(2.2, 0.26, z + 1.9, "x", 0.6, 0.45)
-    # --- hall
-    z = GL
-    moto(4.75, 2.2, z, 0)
-    chair(4.35, 4.3, z, "plastique_blanc", 0.3)
-    B.aabb("plastique_blanc", 4.0, 4.04, 0.6, 0.9, z + 1.6, z + 2.0)    # compteur
-    bulb("hall", 4.9, 4.0, C0, 30)
-    bulb("hall_2", 4.7, 1.2, C0, 20)
-    jar("RDC_canari_hall", 4.2, 6.5, z, 1.3)
-    # --- tissus
-    z = GR
-    shelf(XL + 0.3, 2.5, z, 90, 3.6, 0.45, 2.2, 6, fill=fill_rolls)
-    shelf(8.3, D - 0.45, z, 180, 3.1, 0.45, 2.2, 6, fill=fill_rolls)
-    counter(8.4, 2.1, z, 0, 2.2, 0.6, 0.95)
-    for k in range(5):
-        B.box("tissus_varies", (7.8 + k * 0.28, 2.1, z + 1.05 + 0.02), (0.25, 0.5, 0.06 + 0.02 * k))
-    garment_rail(9.0, 9.95, 4.2, z, 1.9)
-    chair(9.5, 1.2, z, "plastique_vert", 0.4)
-    neon("tissus_1", 8.3, 2.0, C0 - 0.18, 1.2, 50, 0)
-    neon("tissus_2", 8.3, 5.0, C0 - 0.18, 1.2, 45, 0)
-    fan(8.3, 3.5, C0 - 0.18)
-    # --- quincaillerie
-    shelf(10.42, 2.8, z, 90, 4.2, 0.5, 2.2, 5, fill=fill_paint)
-    shelf(13.2, 2.4, z, -90, 3.2, 0.45, 2.1, 6, fill=fill_boxes)
-    pipes(11.8, D - 0.6, z, 12)
-    cement_bags(11.9, 4.6, z, 9)
-    counter(11.8, 1.6, z, 0, 1.8, 0.6, 0.95)
-    for i, (x, y, m) in enumerate([(11.0, 5.9, "plastique_bleu"),
-                                   (11.4, 6.0, "plastique_rouge"), (12.9, 5.9, "plastique_jaune")]):
-        bucket(f"RDC_seau_q{i}", x, y, z, m)
-    B.aabb("metal_noir", 10.15, 10.18, 4.5, 6.2, z + 1.4, z + 2.1)     # outils accrochés
-    for k in range(6):
-        B.box("metal_alu", (10.2, 4.7 + k * 0.25, z + 1.7), (0.03, 0.05, random.uniform(0.3, 0.6)))
-    neon("quinc", 11.8, 3.0, C0 - 0.18, 1.2, 50, 0)
-    # --- tailleur
-    sewing_table(14.3, 1.6, z, 180)
-    sewing_table(15.1, 2.9, z, 90)
-    chair_w(14.3, 1.1, z, 0)
-    chair_w(14.55, 2.9, z, -90)
-    garment_rail(13.8, 15.6, D - 0.6, z, 1.8)
-    table(14.6, 4.6, z, 0, 1.6, 0.8, 0.85, "bois_meuble", nappe="pagne_3")
-    for k in range(6):
-        B.box("tissus_varies", (14.0 + k * 0.22, 4.6, z + 0.9 + k * 0.012), (0.3, 0.45, 0.02))
-    B.aabb("verre", 15.66, 15.68, 3.6, 4.2, z + 0.3, z + 1.9)            # miroir
-    neon("tailleur", 14.7, 2.5, C0 - 0.18, 1.2, 50, 90)
-    # --- épicerie
-    shelf(16.1, 3.5, z, 90, 5.4, 0.45, 2.2, 6, fill=fill_boxes)
-    shelf(18.0, D - 0.42, z, 180, 2.6, 0.42, 2.2, 6, fill=fill_bottles)
-    counter(17.5, 1.5, z, 0, 2.0, 0.6, 1.0)
-    for k in range(8):
-        B.cyl("produits", (16.8 + k * 0.18, 1.45, z + 1.11), 0.05, 0.18, seg=10)
-    fridge(19.3, 2.2, z, -90, 1.75)
-    freezer(19.1, 4.4, z, -90)
-    drinks_crates(18.9, 5.7, z, 4)
-    drinks_crates(18.45, 5.75, z, 3)
-    for i, (x, y) in enumerate([(17.2, 3.4), (17.6, 3.2)]):
-        sack(f"RDC_riz_{i}", x, y, z, 0.32)
-    neon("epicerie_1", 17.6, 2.0, C0 - 0.18, 1.2, 60, 0)
-    neon("epicerie_2", 17.6, 4.8, C0 - 0.18, 1.2, 50, 0)
-    poster(17.4, 0.02, z + 2.0, "x", 0.8, 0.4)
-
-
-def furnish_e1():
-    z = F1 + 0.01
-    # --- logement A : salon
-    sofa(2.2, 3.05, z, 0, 1.9, "fauteuil", 3)
-    sofa(3.5, 1.7, z, -90, 0.85, "fauteuil", 1)
-    coffee_table(2.2, 1.9, z)
-    tv_unit(2.2, 0.35, z, 180)
-    fan(2.3, 1.8, C1L)
-    bulb("salon_A", 2.3, 2.6, C1L, 30, 0.25)
-    poster(1.1, 3.52, z + 1.6, "x", 0.5, 0.65)
-    # --- logement A : cuisine (derrière l'escalier B)
-    table(2.4, 5.2, z, 0, 1.0, 0.6, 0.45)
-    for x, y in ((1.8, 5.2), (3.0, 5.2), (2.4, 4.7)):
-        stool(x, y, z)
-    gas_cooker(3.55, 6.4, z)
-    charcoal_stove(3.1, 6.45, z)
-    shelf(1.9, D - 0.38, z, 180, 1.4, 0.35, 1.6, 4, fill=fill_pots)
-    jar("E1_canari_A", 1.3, 5.9, z + 0.25, 1.4)
-    B.cyl("bois_meuble", (1.3, 5.9, z + 0.12), 0.25, 0.24, seg=6)
-    basin(2.9, 4.3, z, 0.28, 0.14, "plastique_vert")
-    basin(3.35, 4.2, z, 0.22, 0.12, "plastique_rouge")
-    jerrycan(1.15, 6.45, z, "plastique_jaune", 0.3)
-    bulb("cuisine_A", 2.4, 5.2, C1L, 25, 0.25)
-    # --- palier
-    plant("E1_plante_palier", 4.3, 0.5, z, 1.1)
-    for k in range(4):
-        B.box("metal_noir", (4.1 + k * 0.12, 2.3, z + 0.03), (0.1, 0.28, 0.06))   # chaussures
-    bulb("palier", 4.7, 1.5, C1L, 25, 0.25)
-    # --- logement B : salon
-    tv_unit(XL + 0.32, 1.9, z, 90)
-    sofa(11.55, 1.9, z, -90, 2.0, "fauteuil_2", 3)
-    sofa(9.3, 3.1, z, 0, 0.9, "fauteuil_2", 1)
-    sofa(9.3, 0.55, z, 180, 0.9, "fauteuil_2", 1)
-    coffee_table(9.3, 1.9, z, 90)
-    table(7.6, 3.0, z, 0, 1.0, 0.7, 0.75, nappe="pagne_2")
-    chair_w(7.25, 2.5, z, 160)
-    fan(9.3, 1.9, C1R)
-    bulb("salon_B", 8.0, 1.6, C1R, 35, 0.3)
-    poster(10.2, 3.54, z + 1.7, "x", 0.6, 0.8)
-    B.cyl("metal_blanc", (11.9, 3.0, z + 2.1), 0.15, 0.03, Matrix.Rotation(math.pi / 2, 3, "Y"), seg=20)  # horloge
-    # --- logement B : chambre
-    bed(8.1, 5.65, z, 0, 1.4, 1.95, "pagne_1")
-    mosquito_net("E1_moustiquaire_B", 8.1, 5.6, C1R - 0.05, z + 0.5, 1.6, 2.1)
-    wardrobe(XL + 0.33, 4.3, z, 90, 1.0, 0.55, 1.9)
-    clothesline(6.7, 9.4, 3.75, z + 1.9)
-    bulb("chambre_B", 8.1, 4.4, C1R, 25, 0.3)
-    # --- logement B : cuisine
-    gas_cooker(11.75, 6.4, z)
-    table(10.8, 5.2, z, 0, 1.1, 0.6, 0.8)
-    shelf(10.5, D - 0.38, z, 180, 1.4, 0.35, 1.7, 4, fill=fill_pots)
-    fridge(11.75, 4.2, z, -90, 1.4)
-    jar("E1_canari_B", 9.95, 6.3, z, 1.4)
-    basin(10.3, 4.3, z, 0.28, 0.15, "plastique_bleu")
-    bucket("E1_seau_B", 11.0, 4.1, z, "plastique_rouge")
-    bulb("cuisine_B", 10.8, 5.2, C1R, 25, 0.3)
-    # --- cage C
-    bulb("cage_C", 12.65, 1.0, C1R, 20, 0.3)
-    # --- logement C : salon
-    sofa(13.65, 1.9, z, 90, 2.0, "fauteuil", 3)
-    sofa(14.8, 3.45, z, 0, 0.9, "fauteuil", 1)
-    coffee_table(14.8, 1.9, z, 90)
-    tv_unit(16.05, 1.2, z, -90)
-    fan(14.8, 1.9, C1R)
-    bulb("salon_C", 15.5, 2.8, C1R, 35, 0.3)
-    B.aabb("verre", 13.26, 13.28, 0.6, 1.4, z + 1.2, z + 1.9)            # miroir
-    # --- logement C : chambre 1
-    bed(18.55, 1.9, z, -90, 1.4, 1.95, "pagne_2")
-    mosquito_net("E1_moustiquaire_C1", 18.6, 1.9, C1R - 0.05, z + 0.5, 2.1, 1.6)
-    wardrobe(17.0, 3.55, z, 0, 1.0, 0.55, 1.9)
-    natte(16.6, 17.6, 0.6, 2.8, z + 0.004)
-    bulb("chambre_C1", 17.6, 1.6, C1R, 25, 0.3)
-    # --- logement C : chambre 2
-    bed(15.3, 5.75, z, 0, 1.4, 1.9, "pagne_3")
-    bed(13.75, 5.8, z, 0, 0.9, 1.9, "pagne_1")
-    wardrobe(13.55, 4.45, z, 90, 0.9, 0.55, 1.8)
-    clothesline(13.4, 16.2, 4.15, z + 1.95)
-    bulb("chambre_C2", 14.8, 5.0, C1R, 25, 0.3)
-    # --- logement C : cuisine
-    gas_cooker(17.95, 6.45, z)
-    table(17.2, 5.3, z, 90, 1.0, 0.55, 0.8)
-    shelf(17.3, D - 0.36, z, 180, 1.1, 0.32, 1.6, 4, fill=fill_pots)
-    fridge(16.75, 4.3, z, 90, 1.3)
-    basin(17.6, 4.3, z, 0.26, 0.14, "plastique_vert")
-    bulb("cuisine_C", 17.3, 5.3, C1R, 25, 0.3)
-    # --- douche / WC
-    B.aabb("carrelage_bleu", 18.25, X1 - 0.02, D - 0.25, D - 0.2, F1, F1 + 1.4)
-    B.aabb("carrelage_bleu", X1 - 0.05, X1 - 0.02, 3.95, D - 0.2, F1, F1 + 1.4)
-    B.aabb("carrelage", 18.6, 19.4, 5.6, 6.6, z, z + 0.06)                 # WC à la turque
-    B.aabb("interieur", 18.92, 19.08, 5.95, 6.25, z + 0.055, z + 0.062)
-    B.cyl("metal_alu", (19.6, 4.8, F1 + 2.05), 0.06, 0.03, Matrix.Rotation(math.pi / 2, 3, "Y"), seg=12)   # pomme
-    B.aabb("metal_alu", 19.62, 19.65, 4.78, 4.82, F1 + 1.0, F1 + 2.05)
-    bucket("E1_seau_douche", 18.7, 4.3, z, "plastique_bleu")
-    kettle(19.2, 5.2, z)
-    bulb("douche", 18.95, 5.3, C1R, 15, 0.25)
-
-
-def furnish_e2():
-    z = F2L + 0.005
-    # --- chambre des parents (logement A)
-    bed(4.2, 2.45, z, 0, 1.6, 2.0, "pagne_3")
-    mosquito_net("E2_moustiquaire_A", 4.2, 2.4, C2L - 0.05, z + 0.5, 1.8, 2.15)
-    wardrobe(6.5, 1.0, z, -90, 1.0, 0.55, 1.6)
-    natte(1.6, 3.0, 0.4, 2.8, z, "natte_2")
-    fan(4.0, 1.6, C2L)
-    bulb("chambre_A1", 2.4, 1.6, C2L, 25, 0.2)
-    # --- chambre des enfants
-    for i, x in enumerate((2.0, 3.3)):
-        B.aabb("mousse", x - 0.45, x + 0.45, 4.5, 6.4, z, z + 0.14)
-        B.aabb(random.choice(["pagne_1", "pagne_2"]), x - 0.47, x + 0.47, 4.5, 5.9, z + 0.14, z + 0.16)
-        B.aabb("linge_blanc", x - 0.3, x + 0.3, 6.0, 6.35, z + 0.14, z + 0.24)
-    table(5.6, 6.3, z, 180, 1.1, 0.55, 0.72)
-    chair_w(5.6, 5.8, z, 180)
-    for k in range(5):
-        B.box("produits", (5.3 + k * 0.08, 6.35, z + 0.8), (0.05, 0.22, 0.16))     # cahiers
-    clothesline(1.5, 6.5, 3.7, z + 1.5)
-    bulb("chambre_A2", 3.8, 5.2, C2L, 25, 0.2)
-    # --- studio
-    z = F2M + 0.005
-    bed(11.0, 5.6, z, -90, 1.4, 1.95, "pagne_2")
-    mosquito_net("E2_moustiquaire_S", 11.0, 5.6, C2M - 0.05, z + 0.5, 2.1, 1.6)
-    wardrobe(7.4, 6.35, z, 180, 1.0, 0.55, 1.9)
-    sofa(7.4, 2.6, z, 90, 1.7, "fauteuil_2", 2)
-    table(9.4, 2.6, z, 0, 1.0, 0.7, 0.75, nappe="pagne_1")
-    chair_w(9.4, 3.15, z, 180)
-    chair(9.95, 2.1, z, "plastique_blanc", 2.4)
-    tv_unit(11.75, 2.4, z, -90)
-    fridge(8.6, 6.4, z, 180, 1.2)
-    gas_cooker(9.3, 6.45, z)
-    fan(9.5, 3.4, C2M)
-    bulb("studio", 9.5, 4.8, C2M, 35, 0.3)
-    poster(8.3, 0.03, z + 1.8, "x", 0.6, 0.6)
 
 
 def build_collisions_exterior():
@@ -1112,7 +908,588 @@ def make_collisions():
         SCENE.collection.objects.link(ob)
 
 
+FRONT.update({"steel_frame_shelves_01": 90, "steel_frame_shelves_02": 90, "wooden_display_shelves_01": 90})
+SHELF_CACHE = {}
+
+
+def A(mid, x, y, z, rot=0.0, s=1.0, height=None, name=None):
+    """Pose un modèle scanné ; renvoie None si le modèle n'est pas téléchargé."""
+    return place(mid, x, y, z, rot, s, height, name)
+
+
+def shelf_levels(mid, s):
+    """Hauteurs des tablettes d'un meuble (faces horizontales tournées vers le haut, pondérées par l'aire)."""
+    if mid not in SHELF_CACHE:
+        me, d = _proto(mid)
+        acc = {}
+        for p in me.polygons:
+            if p.normal.z > 0.95:
+                k = round(p.center.z, 2)
+                acc[k] = acc.get(k, 0.0) + p.area
+        mx = max(acc.values()) if acc else 1
+        lv = sorted(k for k, a in acc.items() if a > 0.25 * mx and k > 0.05)
+        merged = []
+        for k in lv:
+            if not merged or k - merged[-1] > 0.12:
+                merged.append(k)
+        SHELF_CACHE[mid] = merged
+    return [z * s for z in SHELF_CACHE[mid]]
+
+
+def fill_line(x, y, z, rot, width, items, gap=0.02, jitter=0.02, maxh=0.4):
+    """Aligne des modèles le long de x local (centrés en x, y, z), en sautant ceux trop hauts."""
+    R = Matrix.Rotation(math.radians(rot), 3, "Z")
+    u = -width / 2
+    while u < width / 2 - 0.05:
+        mid = random.choice(items)
+        if not asset_available(mid):
+            break
+        d = asset_dims(mid)
+        if d.z > maxh:
+            items = [i for i in items if i != mid]
+            if not items:
+                break
+            continue
+        w = d.x
+        if u + w > width / 2:
+            break
+        p = Vector((x, y, z)) + R @ Vector((u + w / 2, random.uniform(-jitter, jitter), 0))
+        A(mid, p.x, p.y, p.z, rot + random.gauss(0, 6))
+        u += w + gap
+
+
+def stock_shelf(mid, x, y, z, rot, items, height=None, s=1.0, skip_top=False, density=0.9):
+    """Meuble à étagères garni de marchandises sur chaque tablette."""
+    ob = A(mid, x, y, z, rot, s, height)
+    if ob is None:
+        return
+    sc = ob.scale.x
+    d = asset_dims(mid) * sc
+    lv = shelf_levels(mid, sc)
+    if skip_top and lv:
+        lv = lv[:-1]
+    for i, zz in enumerate(lv):
+        nxt = lv[i + 1] if i + 1 < len(lv) else zz + 0.45
+        if random.random() < density:
+            fill_line(x, y, z + zz + 0.005, rot, d.x * 0.9, list(items), maxh=max(0.1, nxt - zz - 0.04))
+
+
+def sack_material(ob, mat):
+    for slot in ob.material_slots:
+        slot.link = "OBJECT"
+        slot.material = MATS[mat]
+
+
+def rice_sacks(x, y, z, n, rot=0.0, mat="sac_riz"):
+    """Piles de sacs (maillage scanné du sac de ciment, matière remplacée par du polypropylène tissé)."""
+    for k in range(n):
+        layer = k // 2
+        i = k % 2
+        R = Matrix.Rotation(math.radians(rot), 3, "Z")
+        p = Vector((x, y, z)) + R @ Vector(((i - 0.5) * 0.48, (layer % 2) * 0.05, 0))
+        ob = A("cement_bag", p.x, p.y, z + layer * 0.16, rot + 90 + random.gauss(0, 5), 1.0)
+        if ob and mat:
+            sack_material(ob, mat)
+
+
+def mattress(name, x, y, z, rot, w, l, h=0.18):
+    """Matelas en mousse aux arêtes arrondies (objet séparé, sert d'obstacle au drap simulé)."""
+    bm = bmesh.new()
+    bmesh.ops.create_cube(bm, size=1.0)
+    for v in bm.verts:
+        v.co = Vector((v.co.x * w, v.co.y * l, v.co.z * h + h / 2))
+    me = bpy.data.meshes.new(name)
+    bm.to_mesh(me)
+    bm.free()
+    ob = bpy.data.objects.new(name, me)
+    ob.location = (x, y, z)
+    ob.rotation_euler = (0, 0, math.radians(rot))
+    ob.data.materials.append(MATS["mousse"])
+    SCENE.collection.objects.link(ob)
+    md = ob.modifiers.new("arrondi", "BEVEL")
+    md.width = 0.045
+    md.segments = 4
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    return ob
+
+
+def drape(name, mat, x, y, ztop, rot, w, l, colliders, res=0.035, frames=40):
+    """Drap / pagne posé sur le lit par simulation de tissu, puis figé en maillage."""
+    nx, ny = max(4, int(w / res)), max(4, int(l / res))
+    verts, faces = [], []
+    R = Matrix.Rotation(math.radians(rot), 3, "Z")
+    for j in range(ny + 1):
+        for i in range(nx + 1):
+            p = Vector(((i / nx - 0.5) * w, (j / ny - 0.5) * l, 0.0))
+            p = Vector((x, y, ztop + 0.04)) + R @ p
+            p.z += random.uniform(0, 0.004)
+            verts.append(p)
+    for j in range(ny):
+        for i in range(nx):
+            a = j * (nx + 1) + i
+            faces.append((a, a + 1, a + nx + 2, a + nx + 1))
+    ob = mesh_object(name, verts, faces, mat, smooth=True)
+    cols = []
+    for c in colliders:
+        cm = c.modifiers.new("collision", "COLLISION")
+        c.collision.thickness_outer = 0.008
+        cols.append((c, cm))
+    cl = ob.modifiers.new("tissu", "CLOTH")
+    cs = cl.settings
+    cs.quality = 6
+    cs.mass = 0.25
+    cs.tension_stiffness = 10
+    cs.compression_stiffness = 10
+    cs.shear_stiffness = 5
+    cs.bending_stiffness = 0.08
+    cl.collision_settings.distance_min = 0.006
+    cl.point_cache.frame_start = 1
+    cl.point_cache.frame_end = frames
+    SCENE.frame_start = 1
+    for f in range(1, frames + 1):
+        SCENE.frame_set(f)
+    dg = bpy.context.evaluated_depsgraph_get()
+    me = bpy.data.meshes.new_from_object(ob.evaluated_get(dg))
+    ob.modifiers.remove(cl)
+    old = ob.data
+    ob.data = me
+    bpy.data.meshes.remove(old)
+    for p in ob.data.polygons:
+        p.use_smooth = True
+    sd = ob.modifiers.new("epaisseur", "SOLIDIFY")
+    sd.thickness = 0.004
+    ss = ob.modifiers.new("lisse", "SUBSURF")
+    ss.levels = 1
+    ss.render_levels = 1
+    for c, cm in cols:
+        c.modifiers.remove(cm)
+    SCENE.frame_set(1)
+    return ob
+
+
+def real_bed(name, x, y, z, rot=0.0, w=1.4, cover="pagne_1", pillows=True):
+    """Lit : cadre métallique scanné (élargi si lit double), matelas arrondi, pagne simulé, coussins."""
+    fr = A("old_bed_frame", x, y, z, rot, 1.0)
+    if fr is not None:
+        fr.scale = (w / 0.9, 1.0, 1.0)
+    zm = z + 0.42
+    m = mattress(f"{name}_matelas", x, y, zm, rot, w - 0.04, 1.92)
+    drape(f"{name}_pagne", cover, x, y, zm + 0.18, rot, w + 0.45, 2.05, [m])
+    if pillows:
+        R = Matrix.Rotation(math.radians(rot), 3, "Z")
+        p = Vector((x, y, zm + 0.17)) + R @ Vector((0, 0.72, 0))
+        ob = A("throw_pillows_01", p.x, p.y, p.z, rot + 180, 0.85)
+
+
+def ceiling_light(name, x, y, zc, power=35.0):
+    """Douille à chaînette scannée + ampoule émissive + lampe ponctuelle juste dessous."""
+    if A("pull_chain_light_socket", x, y, zc - 0.17, 0.0) is None:
+        B.aabb("cable", x - 0.004, x + 0.004, y - 0.004, y + 0.004, zc - 0.2, zc)
+    B.cyl("ampoule", (x, y, zc - 0.23), 0.03, 0.08, seg=14)
+    li = bpy.data.lights.new(name, "POINT")
+    li.energy = power * 12.0
+    li.shadow_soft_size = 0.03
+    li.color = (1.0, 0.82, 0.6)
+    ob = bpy.data.objects.new("Lum_" + name, li)
+    ob.location = (x, y, zc - 0.3)
+    SCENE.collection.objects.link(ob)
+    LIGHTS.append(ob)
+
+
+def shop_light(name, x, y, zc, power=55.0, rot=0.0):
+    """Réglette fluorescente scannée + source surfacique."""
+    if A("mounted_fluorescent_lights", x, y, zc - 0.045, rot) is None:
+        B.box("metal_blanc", (x, y, zc - 0.03), (1.2, 0.1, 0.04), Matrix.Rotation(math.radians(rot), 3, "Z"))
+    li = bpy.data.lights.new(name, "AREA")
+    li.shape = "RECTANGLE"
+    li.size = 0.85
+    li.size_y = 0.55
+    li.energy = power * 4.0
+    li.color = (0.92, 0.97, 1.0)
+    ob = bpy.data.objects.new("Lum_" + name, li)
+    ob.location = (x, y, zc - 0.06)
+    ob.rotation_euler = (0, 0, math.radians(rot))
+    SCENE.collection.objects.link(ob)
+    LIGHTS.append(ob)
+
+
+def real_fan(x, y, zc):
+    if A("ceiling_fan", x, y, zc - 0.52, random.uniform(0, 90)) is None:
+        fan(x, y, zc)
+
+
+def cooker(x, y, z, rot=0.0):
+    """Bouteille de gaz + brûleur + marmite émaillée."""
+    if A("small_lpg_tank", x, y, z, rot) is None:
+        gas_cooker(x, y, z)
+        return
+    B.cyl("metal_noir", (x, y, z + 0.67), 0.15, 0.05, seg=16)
+    for k in range(3):
+        a = k * 2 * math.pi / 3
+        B.box("metal_noir", (x + 0.12 * math.cos(a), y + 0.12 * math.sin(a), z + 0.71), (0.06, 0.015, 0.03),
+              Matrix.Rotation(a, 3, "Z"))
+    A(random.choice(["pot_enamel_01", "brass_pot_01"]), x, y, z + 0.73, random.uniform(0, 360))
+
+
+def kitchen_set(x0, y0, z, rot=0.0):
+    """Coin cuisine : réchaud, canari, bassines, tabourets, calebasses, jerricane, provisions."""
+    R = Matrix.Rotation(math.radians(rot), 3, "Z")
+
+    def P(dx, dy):
+        p = Vector((x0, y0, z)) + R @ Vector((dx, dy, 0))
+        return p.x, p.y
+
+    cooker(*P(0.0, 0.0), z, rot)
+    A("ceramic_pot", *P(-0.9, 0.05), z, rot + 30)                         # canari d'eau
+    A("wooden_stool_02", *P(-0.4, -0.55), z, rot + 10)
+    A("wooden_stool_01", *P(0.45, -0.6), z, rot - 20)
+    A("plastic_container", *P(-1.5, -0.2), z, rot + 90)                   # bassine
+    A("wooden_bowl_01", *P(-1.5, -0.2), z + 0.43, 0)
+    A("plastic_jerrycan", *P(0.55, 0.05), z, rot + 15)
+    A("wicker_basket_01", *P(-0.8, -0.9), z, rot)
+    for k in range(4):
+        A(random.choice(["yellow_onion", "sweet_potato", "food_avocado_01"]), *P(-0.9 + k * 0.08, -0.9), z + 0.05,
+          random.uniform(0, 360))
+    A("metal_jug", *P(-1.15, 0.1), z, 0)
+    A("plastic_thermos", *P(0.25, 0.15), z, 0)
+
+
+def furnish_rdc():
+    # --- céréales, riz et condiments
+    z = GL
+    A("painted_wooden_table", 2.25, 1.6, z, 0, 0.9)                     # comptoir
+    A("CashRegister_01", 2.9, 1.65, z + 0.86, 180, 0.7)
+    rice_sacks(1.05, 3.0, z, 6, 0)
+    rice_sacks(1.05, 4.6, z, 6, 0, "sac_jute")
+    for i, (x, y) in enumerate([(1.9, 3.1), (2.55, 3.1), (3.2, 3.1)]):
+        A("wicker_basket_02", x, y, z, random.uniform(0, 360), 1.6)
+        B.cyl("grain", (x, y, z + 0.3), 0.2, 0.02, seg=18)
+    stock_shelf("painted_wooden_shelves", 2.0, D - 0.45, z, 180, ["long_life_food", "russian_food_cans_01",
+                "plastic_thermos", "metal_jug", "wooden_bowl_02"], height=1.8)
+    stock_shelf("painted_wooden_shelves", 2.8, D - 0.45, z, 180, ["long_life_food", "bleach_bottle",
+                "all_purpose_cleaner", "russian_food_cans_01"], height=1.8)
+    A("plastic_container", 3.4, 2.4, z, 15)
+    A("metal_jug", 1.6, 2.2, z, 0)
+    A("wooden_bowl_01", 2.0, 1.55, z + 0.87, 0)
+    ceiling_light("cereales", 2.2, 3.4, C0)
+    poster(2.2, 0.26, z + 1.9, "x", 0.6, 0.45)
+    # --- hall d'entrée
+    z = GL
+    A("power_box_01", 4.03, 0.75, z + 1.45, 90, 0.8)                     # tableau électrique
+    A("plastic_monobloc_chair_01", 4.45, 4.1, z, 70)
+    A("plastic_monobloc_chair_01", 4.5, 4.75, z, 100)
+    A("wooden_broom", 4.1, 6.2, z, 80)
+    A("plastic_bottle_gallon", 4.3, 6.5, z, 20)
+    A("old_tyre", 4.2, 2.4, z, 90)
+    A("ceramic_pot", 4.35, 5.6, z, 0)
+    ceiling_light("hall", 4.9, 4.0, C0, 30)
+    ceiling_light("hall_2", 4.7, 1.2, C0, 20)
+    # --- tissus
+    z = GR
+    for k, x in enumerate((7.25, 8.65)):
+        ob = A("wooden_bookshelf_worn", x, D - 0.45, z, 180)
+        if ob:
+            for zz in shelf_levels("wooden_bookshelf_worn", 1.0):
+                for j in range(9):
+                    B.cyl(random.choice(PAGNES), (x - 0.6 + j * 0.15, D - 0.45, z + zz + 0.06), 0.055, 0.5,
+                          Matrix.Rotation(math.pi / 2, 3, "X"), seg=16)
+    shelf(XL + 0.3, 2.5, z, 90, 3.6, 0.45, 2.2, 6, fill=fill_rolls)
+    A("painted_wooden_table", 8.4, 2.1, z, 0, 0.95)
+    for k in range(5):                                                  # piles de pagnes pliés
+        for j in range(3 + k % 3):
+            B.box(random.choice(PAGNES), (7.8 + k * 0.3 + random.gauss(0, 0.01), 2.1 + random.gauss(0, 0.01),
+                  z + 0.88 + j * 0.035), (0.27, 0.42, 0.032), Matrix.Rotation(random.gauss(0, 0.04), 3, "Z"))
+    garment_rail(9.0, 9.95, 4.2, z, 1.9)
+    A("plastic_monobloc_chair_01", 9.5, 1.1, z, 200)
+    A("painted_wooden_stool", 7.5, 3.0, z, 20)
+    shop_light("tissus_1", 8.3, 2.0, C0)
+    shop_light("tissus_2", 8.3, 5.0, C0)
+    real_fan(8.3, 3.5, C0)
+    # --- quincaillerie
+    stock_shelf("worn_metal_rack", 10.55, 2.0, z, 90, ["spray_paint_bottles", "oil_tin", "multi_cleaner_5_litre",
+                "bleach_bottle", "all_purpose_cleaner", "metal_toolbox"])
+    stock_shelf("worn_metal_rack", 10.55, 3.0, z, 90, ["oil_tin", "spray_paint_bottles", "metal_toolbox",
+                "multi_cleaner_5_litre"])
+    stock_shelf("worn_metal_rack", 13.15, 2.4, z, -90, ["all_purpose_cleaner", "bleach_bottle", "oil_tin",
+                "spray_paint_bottles"])
+    for i in range(3):
+        rice_sacks(11.6 + i * 0.55, 5.0, z, 4, 0, None)                  # sacs de ciment
+    pipes(12.9, D - 0.6, z, 12)
+    A("hand_truck", 12.2, 6.3, z, 160)
+    A("wooden_ladder", 10.7, 6.3, z, 0, 1.3)
+    A("metal_tool_chest", 11.8, 1.45, z, 0)
+    A("Barrel_02", 12.9, 4.0, z, 0)
+    A("plastic_jerrycan", 11.0, 4.6, z, 30)
+    A("wooden_bucket_01", 11.35, 4.25, z, 0)
+    A("plastic_broom", 13.3, 5.6, z, 0)
+    shop_light("quinc", 11.8, 3.0, C0)
+    # --- tailleur
+    for (x, y, r) in ((14.3, 1.6, 180), (15.1, 3.0, 90)):
+        A("wooden_table_02", x, y, z, r)
+        sewing_machine(x, y, z + 0.8, r)
+    A("painted_wooden_chair_01", 14.3, 1.05, z, 10)
+    A("painted_wooden_chair_02", 14.5, 3.0, z, -80)
+    garment_rail(13.8, 15.6, D - 0.6, z, 1.8)
+    stock_shelf("wooden_display_shelves_01", 13.85, 4.4, z, 90, ["vintage_suitcase", "wicker_basket_01"])
+    for k in range(6):
+        B.box(random.choice(PAGNES), (14.6, 4.7, z + 0.3 + k * 0.03), (0.55, 0.45, 0.025),
+              Matrix.Rotation(random.gauss(0, 0.05), 3, "Z"))
+    B.aabb("verre", 15.66, 15.68, 3.6, 4.2, z + 0.3, z + 1.9)
+    shop_light("tailleur", 14.7, 2.5, C0, 55, 90)
+    # --- épicerie
+    for k, y in enumerate((1.3, 2.5, 3.7, 4.9)):
+        stock_shelf("steel_frame_shelves_01", 16.15, y, z, 90, ["long_life_food", "russian_food_cans_01",
+                    "bleach_bottle", "all_purpose_cleaner", "multi_cleaner_5_litre", "plastic_thermos"],
+                    height=2.0)
+    stock_shelf("worn_metal_rack", 17.6, D - 0.5, z, 180, ["long_life_food", "russian_food_cans_01",
+                "plastic_bottle_gallon"])
+    A("painted_wooden_cabinet", 17.5, 1.5, z, 0)                         # comptoir
+    A("CashRegister_01", 17.9, 1.5, z + 1.18, 180, 0.7)
+    A("bananas", 17.1, 1.45, z + 1.18, 10)
+    fridge(19.3, 2.2, z, -90, 1.75)
+    freezer(19.1, 4.4, z, -90)
+    for k in range(4):
+        A("plastic_crate_01", 19.0, 5.6, z + k * 0.26, random.gauss(0, 4))
+        A("plastic_crate_02", 18.45, 5.95, z + k * 0.25, 90 + random.gauss(0, 4))
+    for k in range(3):
+        A("small_lpg_tank", 16.8 + k * 0.45, D - 0.95, z, random.uniform(0, 360))
+    for k in range(2):
+        A("cardboard_box_01", 17.3, 3.3, z + k * 0.34, random.gauss(0, 8))
+    rice_sacks(17.9, 3.4, z, 4, 0)
+    A("wicker_basket_01", 18.4, 1.6, z + 1.18, 0)
+    for k in range(5):
+        A("yellow_onion", 18.3 + random.uniform(-0.1, 0.1), 1.6 + random.uniform(-0.08, 0.08), z + 1.21,
+          random.uniform(0, 360))
+    shop_light("epicerie_1", 17.6, 2.0, C0, 60)
+    shop_light("epicerie_2", 17.6, 4.8, C0, 50)
+    poster(17.4, 0.02, z + 2.0, "x", 0.8, 0.4)
+
+
+def sewing_machine(x, y, z, rot):
+    """Machine à coudre à pédale (corps arrondi, volant, plateau)."""
+    f = F(x, y, z, rot)
+    f.b("metal_noir", 0.0, 0.05, 0.1, 0.4, 0.17, 0.16)
+    f.b("metal_noir", -0.16, 0.05, 0.24, 0.08, 0.15, 0.22)
+    f.b("metal_noir", 0.02, 0.05, 0.37, 0.42, 0.12, 0.08)
+    f.c("metal_alu", 0.25, 0.05, 0.28, 0.08, 0.025, ry=math.pi / 2, seg=20)
+    f.c("metal_alu", -0.17, 0.05, 0.08, 0.008, 0.12, seg=8)
+    f.b("tissus_varies", -0.25, -0.1, 0.02, 0.35, 0.3, 0.02)
+
+
+def furnish_e1():
+    z = F1 + 0.01
+    # --- logement A : salon
+    A("painted_wooden_sofa", 2.35, 3.1, z, 0, 0.8)
+    A("throw_pillows_01", 2.35, 3.05, z + 0.45, 0, 0.9)
+    A("plastic_monobloc_chair_01", 3.45, 1.7, z, -90)
+    A("CoffeeTable_01", 2.2, 1.85, z, 0, 0.7)
+    A("wooden_bowl_01", 2.1, 1.85, z + 0.37, 0)
+    A("painted_wooden_cabinet", 2.2, 0.35, z, 180, 0.75)
+    A("television_02", 2.2, 0.38, z + 0.89, 180)
+    A("boombox", 2.85, 0.35, z + 0.89, 180, 0.7)
+    A("wall_clock", 2.8, 3.5, z + 2.0, 180)
+    real_fan(2.3, 1.8, C1L)
+    ceiling_light("salon_A", 2.3, 2.6, C1L, 30)
+    poster(1.1, 3.52, z + 1.6, "x", 0.5, 0.65)
+    natte(1.2, 3.7, 0.9, 2.8, z + 0.002)
+    # --- logement A : cuisine
+    kitchen_set(3.3, 6.35, z, 180)
+    A("painted_wooden_shelves", 1.6, D - 0.3, z, 180)
+    A("painted_wooden_table", 2.3, 4.9, z, 0, 0.6)
+    ceiling_light("cuisine_A", 2.4, 5.2, C1L, 25)
+    # --- palier
+    A("potted_plant_02", 4.35, 0.5, z, 0)
+    A("plastic_monobloc_chair_01", 4.4, 2.2, z, 80)
+    A("ceramic_pot", 4.3, 6.3, z, 0)
+    A("wooden_broom", 4.1, 5.0, z, 90)
+    ceiling_light("palier", 4.7, 1.5, C1L, 25)
+    # --- logement B : salon
+    A("painted_wooden_cabinet", XL + 0.42, 1.9, z, 90, 0.75)
+    A("television_02", XL + 0.45, 1.9, z + 0.89, 90)
+    A("sofa_03", 11.6, 1.9, z, -90, 0.85)
+    A("throw_pillows_01", 11.6, 1.9, z + 0.45, -90, 0.9)
+    A("plastic_monobloc_chair_01", 9.3, 3.15, z, 0)
+    A("plastic_monobloc_chair_01", 9.3, 0.6, z, 180)
+    A("CoffeeTable_01", 9.4, 1.9, z, 90, 0.75)
+    A("plastic_thermos", 9.35, 1.8, z + 0.39, 0)
+    A("wooden_table_02", 7.7, 3.0, z, 0)
+    A("painted_wooden_chair_01", 7.3, 2.5, z, 160)
+    A("boombox", 7.9, 3.1, z + 0.8, 0, 0.6)
+    A("wall_clock", 11.94, 3.0, z + 2.1, -90)
+    A("potted_plant_01", 6.95, 3.3, z, 0)
+    real_fan(9.3, 1.9, C1R)
+    ceiling_light("salon_B", 8.0, 1.6, C1R, 35)
+    # --- logement B : chambre
+    real_bed("lit_B", 8.1, 5.7, z, 0, 1.4, "pagne_1")
+    mosquito_net("E1_moustiquaire_B", 8.1, 5.6, C1R - 0.05, z + 0.62, 1.6, 2.1)
+    A("painted_wooden_cabinet_02", XL + 0.42, 4.3, z, 90, 0.95)
+    A("painted_wooden_nightstand", 9.25, 6.5, z, 180)
+    A("alarm_clock_01", 9.25, 6.5, z + 0.62, 200)
+    A("vintage_suitcase", 7.0, 6.6, z, 180, 0.8)
+    clothesline(6.7, 9.4, 3.75, z + 1.9)
+    ceiling_light("chambre_B", 8.1, 4.4, C1R, 25)
+    # --- logement B : cuisine
+    kitchen_set(11.6, 6.35, z, 180)
+    fridge(11.75, 4.2, z, -90, 1.4)
+    A("painted_wooden_shelves", 10.0, D - 0.3, z, 180)
+    A("painted_wooden_table", 10.8, 5.0, z, 0, 0.6)
+    ceiling_light("cuisine_B", 10.8, 5.2, C1R, 25)
+    # --- cage C
+    ceiling_light("cage_C", 12.65, 1.0, C1R, 20)
+    # --- logement C : salon
+    A("painted_wooden_sofa", 13.75, 1.9, z, 90, 0.8)
+    A("throw_pillows_01", 13.75, 1.9, z + 0.45, 90, 0.9)
+    A("plastic_monobloc_chair_01", 14.8, 3.45, z, 0)
+    A("plastic_monobloc_chair_01", 15.4, 3.4, z, -20)
+    A("CoffeeTable_01", 14.8, 1.9, z, 90, 0.7)
+    A("bananas", 14.8, 1.9, z + 0.37, 30, 0.7)
+    A("small_wooden_table_01", 16.05, 1.2, z, -90)
+    A("television_02", 16.05, 1.2, z + 0.53, -90)
+    A("potted_plant_02", 13.6, 0.45, z, 0)
+    real_fan(14.8, 1.9, C1R)
+    ceiling_light("salon_C", 15.5, 2.8, C1R, 35)
+    B.aabb("verre", 13.26, 13.28, 0.6, 1.4, z + 1.2, z + 1.9)
+    # --- logement C : chambre 1
+    real_bed("lit_C1", 18.55, 1.9, z, -90, 1.4, "pagne_2")
+    mosquito_net("E1_moustiquaire_C1", 18.6, 1.9, C1R - 0.05, z + 0.62, 2.1, 1.6)
+    A("painted_wooden_cabinet_02", 17.0, 3.5, z, 0, 0.95)
+    A("painted_wooden_nightstand", 19.4, 0.45, z, -90)
+    natte(16.6, 17.6, 0.6, 2.8, z + 0.004)
+    ceiling_light("chambre_C1", 17.6, 1.6, C1R, 25)
+    # --- logement C : chambre 2 (enfants)
+    real_bed("lit_C2", 15.3, 5.8, z, 0, 1.2, "pagne_3")
+    real_bed("lit_C3", 13.85, 5.8, z, 0, 0.9, "pagne_1", pillows=False)
+    A("painted_wooden_cabinet_02", 13.62, 4.45, z, 90, 0.9)
+    A("SchoolDesk_01", 16.0, 4.3, z, -90)
+    A("SchoolChair_01", 15.55, 4.3, z, 90)
+    A("football" if asset_available("football") else "plastic_bottle_gallon", 14.6, 4.3, z, 0)
+    clothesline(13.4, 16.2, 4.15, z + 1.95)
+    ceiling_light("chambre_C2", 14.8, 5.0, C1R, 25)
+    # --- logement C : cuisine
+    kitchen_set(17.9, 6.4, z, 180)
+    fridge(16.75, 4.3, z, 90, 1.3)
+    A("painted_wooden_table", 17.3, 5.2, z, 90, 0.55)
+    ceiling_light("cuisine_C", 17.3, 5.3, C1R, 25)
+    # --- douche / WC
+    B.aabb("carrelage_bleu", 18.25, X1 - 0.02, YB - 0.05, YB, F1, F1 + 1.4)
+    B.aabb("carrelage_bleu", X1 - 0.05, X1 - 0.02, 3.95, YB, F1, F1 + 1.4)
+    B.aabb("carrelage", 18.6, 19.4, 5.6, 6.6, z, z + 0.06)
+    B.aabb("interieur", 18.92, 19.08, 5.95, 6.25, z + 0.055, z + 0.062)
+    B.cyl("metal_alu", (19.6, 4.8, F1 + 2.05), 0.06, 0.03, Matrix.Rotation(math.pi / 2, 3, "Y"), seg=12)
+    B.aabb("metal_alu", 19.62, 19.65, 4.78, 4.82, F1 + 1.0, F1 + 2.05)
+    A("wooden_bucket_01", 18.7, 4.3, z, 0)
+    A("plastic_bottle_gallon", 19.2, 5.2, z, 0)
+    kettle(19.3, 4.6, z)
+    A("bleach_bottle", 19.5, 6.7, z, 0)
+    ceiling_light("douche", 18.95, 5.3, C1R, 15)
+
+
+def furnish_e2():
+    z = F2L + 0.005
+    # --- chambre des parents
+    real_bed("lit_A1", 4.2, 2.45, z, 0, 1.4, "pagne_3")
+    mosquito_net("E2_moustiquaire_A", 4.2, 2.4, C2L - 0.05, z + 0.62, 1.8, 2.15)
+    A("painted_wooden_cabinet_02", 6.45, 1.0, z, -90, 0.75)
+    A("painted_wooden_nightstand", 5.35, 3.15, z, 180)
+    A("vintage_suitcase", 1.7, 0.4, z, 0, 0.8)
+    natte(1.6, 3.0, 0.4, 2.8, z, "natte_2")
+    real_fan(4.0, 1.6, C2L)
+    ceiling_light("chambre_A1", 2.4, 1.6, C2L, 25)
+    # --- chambre des enfants : matelas au sol
+    for i, x in enumerate((2.0, 3.3)):
+        m = mattress(f"E2_matelas_{i}", x, 5.45, z, 0, 0.9, 1.9, 0.14)
+        drape(f"E2_pagne_{i}", random.choice(["pagne_1", "pagne_2"]), x, 5.45, z + 0.14, 0, 1.25, 2.0, [m],
+              frames=35)
+    A("SchoolDesk_01", 5.6, 6.3, z, 180)
+    A("SchoolChair_01", 5.6, 5.75, z, 0)
+    A("wicker_basket_02", 6.4, 4.0, z, 0)
+    clothesline(1.5, 6.5, 3.7, z + 1.5)
+    ceiling_light("chambre_A2", 3.8, 5.2, C2L, 25)
+    # --- studio
+    z = F2M + 0.005
+    real_bed("lit_S", 11.0, 5.6, z, -90, 1.4, "pagne_2")
+    mosquito_net("E2_moustiquaire_S", 11.0, 5.6, C2M - 0.05, z + 0.62, 2.1, 1.6)
+    A("painted_wooden_cabinet_02", 7.45, 6.35, z, 180, 0.8)
+    A("sofa_03", 7.45, 2.6, z, 90, 0.8)
+    A("wooden_table_02", 9.4, 2.6, z, 0)
+    A("painted_wooden_chair_01", 9.4, 3.15, z, 180)
+    A("plastic_monobloc_chair_01", 9.95, 2.0, z, 150)
+    A("small_wooden_table_01", 11.75, 2.4, z, -90)
+    A("television_02", 11.75, 2.4, z + 0.53, -90)
+    fridge(8.6, 6.4, z, 180, 1.2)
+    kitchen_set(9.8, 6.4, z, 180)
+    real_fan(9.5, 3.4, C2M)
+    ceiling_light("studio", 9.5, 4.8, C2M, 35)
+    poster(8.3, 0.03, z + 1.8, "x", 0.6, 0.6)
+
+
+# ----------------------------------------------------------------------------
+# Remplacement des petits objets extérieurs primitifs par des modèles scannés
+# ----------------------------------------------------------------------------
+_chair_prim, _jerrycan_prim, _barrel_prim, _crate_prim, _plant_prim = chair, jerrycan, barrel, crate, plant
+
+
+def chair(x, y, z, mat="plastique_blanc", rot=0.0, tip=0.0):
+    if A("plastic_monobloc_chair_01", x, y, z, math.degrees(rot)) is None:
+        _chair_prim(x, y, z, mat, rot, tip)
+
+
+def jerrycan(x, y, z, mat="plastique_jaune", rot=0.0):
+    if A(random.choice(["plastic_jerrycan", "metal_jerrycan"]), x, y, z, math.degrees(rot)) is None:
+        _jerrycan_prim(x, y, z, mat, rot)
+
+
+def barrel(name, x, y, z, mat="plastique_bleu"):
+    if A(random.choice(["Barrel_02", "barrel_03"]), x, y, z, random.uniform(0, 360)) is None:
+        _barrel_prim(name, x, y, z, mat)
+
+
+def crate(x, y, z, mat="bois_gris", rot=0.0, s=(0.5, 0.35, 0.3)):
+    if A(random.choice(["plastic_crate_02", "plastic_crate_03", "plastic_crate_01"]), x, y, z,
+         math.degrees(rot)) is None:
+        _crate_prim(x, y, z, mat, rot, s)
+
+
+def plant(name, x, y, z, s=1.0):
+    if A(random.choice(["potted_plant_01", "potted_plant_02", "potted_plant_04"]), x, y, z,
+         random.uniform(0, 360), s) is None:
+        _plant_prim(name, x, y, z, s)
+
+
+def build_exterior_assets():
+    """Climatiseur, coffret électrique, poubelles, sacs, pneus, bidons autour du bâtiment."""
+    A("exterior_aircon_unit", 19.92, 4.0, 3.9, -90, 0.6)
+    A("utility_box_01", 6.85, -0.45, 0.6, 0)
+    A("trashbag", 20.9, 1.6, 0.12, 30)
+    A("trashbag", 20.6, -0.9, 0.12, 120)
+    A("old_tyre", 21.0, 2.6, 0.12, 60)
+    A("plastic_crate_03", 13.5, -2.2, 0.14, 10)
+    A("plastic_crate_03", 13.5, -2.2, 0.41, 25)
+    A("small_lpg_tank", 15.2, -1.2, 0.14, 0)
+    A("watering_can_metal_01", 16.5, 6.2, Z2 + 0.04, 40)
+    A("wooden_bucket_01", 14.0, 0.8, Z2 + 0.04, 0)
+    for x, y in ((13.6, 6.5), (16.0, 6.5)):
+        A("planter_pot_clay", x, y, Z2 + 0.04, 0, 1.6)
+    A("old_tyre", 19.2, 5.4, Z2 + 0.04, 0)
+
+
+_tree_prim = tree
+
+
+def build_trees():
+    """Vrais arbres scannés (2 modèles, copies partagées) ; repli sur les arbres simples sinon."""
+    for i, (x, y, s) in enumerate([(-4.5, 10, 3.6), (-7, 5, 3.0), (25, 11, 3.8), (26, 6, 3.2), (-2, 15, 4.0),
+                                   (21, 16, 4.2), (10, 17, 4.5), (-3.5, -1.0, 3.4)]):
+        ob = A("island_tree_01" if i % 2 else "island_tree_02", x, y, 0, random.uniform(0, 360), height=s * 1.7)
+        if ob is None:
+            _tree_prim(i, x, y, s, "feuillage" if i % 2 else "feuillage_clair")
+        else:
+            TREES.append(ob)
+
+
 def build_interior():
+    build_exterior_assets()
     build_back_walls()
     build_structure()
     build_floors_finish()

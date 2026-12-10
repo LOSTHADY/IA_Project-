@@ -4,9 +4,16 @@ Reconstruction fidèle, sous Blender, du bâtiment des vues de référence (`ref
 immeuble de rue en bois et tôle sur trois corps (gauche jaune à croupe, milieu bleu à pignon,
 droite en terrasse avec citernes), galeries à balustres, stores en toile, rez-de-chaussée commerçant.
 
-Tout est généré par **un seul script Python** (`build_batiment.py`) : géométrie, matériaux
-procéduraux (aucune texture externe), lumière et les 4 caméras des vues de référence.
-`batiment.blend` est la scène déjà construite, prête à ouvrir dans Blender.
+Le bâtiment est généré par script (`build_batiment.py` + `interieur.py`) : structure, planches,
+tôles, escaliers, cloisons. L'habillage utilise ~100 **modèles 3D scannés** (mobilier, appareils,
+contenants, marchandises, plantes, arbres), des **textures scannées** et un **ciel photographié (HDRI)**,
+tous issus de [Poly Haven](https://polyhaven.com) sous licence CC0, téléchargés par `assets.py`.
+
+```bash
+python assets.py          # télécharge modèles, textures et ciel dans assets/ (≈650 Mo, non versionné)
+```
+La scène `.blend` (≈270 Mo avec les modèles scannés) n'est pas versionnée : elle se reconstruit avec
+`python build_batiment.py --view none --blend batiment.blend` après `python assets.py`.
 
 ## Rendus
 
@@ -18,7 +25,8 @@ procéduraux (aucune texture externe), lumière et les 4 caméras des vues de r�
 | Dessus | `renders/top.png` | `renders/top_final.jpg` |
 | Gros plan rez-de-chaussée | `renders/detail.png` | `renders/detail_final.jpg` |
 
-`renders/comparaison.jpg` met la référence et le modèle côte à côte.
+`renders/comparaison.jpg` met la référence et le modèle côte à côte ;
+`renders/interieur/avant_apres.jpg` compare l'ancien mobilier (formes simples) et le nouveau (modèles scannés).
 La retouche (étalonnage chaud, contraste, vignettage, netteté, grain) se fait avec
 `python post.py renders/*.png`.
 
@@ -35,10 +43,12 @@ Le bâtiment est entièrement aménagé (`interieur.py`, chargé par `build_bati
 Circulation : porte du hall → escalier A → palier → galerie de façade (dessert les logements B et C
 et l'escalier C) → terrasse → galerie du 2e → studio.
 
-Mobilier : lits avec moustiquaires, canapés, tables, télévisions, armoires métalliques, ventilateurs
-de plafond, nattes, pagnes wax, réchauds à gaz et fourneaux, canaris, bassines, étagères de
-marchandises (rouleaux de tissu, pots de peinture, conserves, bouteilles), machines à coudre…
-Éclairage : ampoules nues et néons (lampes réelles dans la scène).
+Mobilier et objets : modèles scannés (lits en fer, buffets et armoires en bois peint usé, canapés,
+chaises monobloc, télévisions cathodiques, ventilateurs de plafond, réglettes fluorescentes,
+bouteilles de gaz, marmites émaillées, canaris, calebasses, bassines, jerricanes, casiers,
+sacs, conserves et produits d'entretien sur rayonnages, caisse enregistreuse…). Pagnes et draps
+posés par **simulation de tissu** sur des matelas arrondis ; moustiquaires, nattes, rouleaux de tissu.
+Éclairage : ampoules nues et néons (lampes réelles dans la scène) + lumière du jour du ciel HDRI.
 
 Rendus : `renders/interieur/` : `coupe.png` (façade retirée), `plan_rdc.png`, `plan_e1.png`,
 `plan_e2.png` (plans d'étage vus de dessus) et 6 vues de pièces (`int_*.png`).
@@ -55,7 +65,8 @@ python build_batiment.py --sans-interieur --view exterieur           # façades 
 python build_batiment.py --view none --export-jeu export   # -> export/batiment.glb + export/batiment.fbx
 ```
 
-`batiment.glb` est fourni dans `jeu/`. Organisation du fichier :
+Le GLB contient les modèles scannés avec leurs textures (fichier lourd, non versionné : le générer
+avec la commande ci-dessus ou la dernière cellule du notebook Colab). Organisation du fichier :
 
 - **Collections / nœuds par niveau** : `Niveau_0_RDC`, `Niveau_1_Etage`, `Niveau_2_Etage_terrasse`,
   `Niveau_3_Toits`, `Portes`, `Lumieres`, `Collisions`, `Environnement`.
@@ -66,9 +77,14 @@ python build_batiment.py --view none --export-jeu export   # -> export/batiment.
   ou Unreal, s'en servir comme colliders (et ne pas les afficher).
 - `jeu/portes.gd` (Godot 4) et `jeu/Portes.cs` (Unity) : ouverture des portes par le joueur.
 
-Limite actuelle : les matériaux procéduraux de Blender ne passent pas dans les moteurs de jeu ;
-l'export utilise la couleur de référence de chaque matériau. Prochaine étape : cuire les textures
-(couleur, rugosité, normales) et alléger les toitures pour le temps réel.
+Limite actuelle : les modèles scannés gardent leurs textures dans l'export, mais les matériaux
+procéduraux du bâtiment (planches, tôles, enduits) passent en couleur unie. Prochaine étape :
+cuire ces textures et alléger les toitures pour le temps réel.
+
+## Crédits
+
+Modèles 3D, textures et ciel HDRI : [Poly Haven](https://polyhaven.com), licence CC0 (liste exacte
+dans `assets/choix.json` après téléchargement, et dans `assets.py`).
 
 ## Rendu haute qualité sur Google Colab (sans carte graphique chez soi)
 
@@ -76,9 +92,8 @@ l'export utilise la couleur de référence de chaque matériau. Prochaine étape
 
 Rendu 3D pur, sans IA générative. Le notebook `rendu_colab.ipynb` utilise la carte graphique gratuite de Colab pour :
 
-1. télécharger des textures scannées Poly Haven (`textures.py`, licence CC0) ;
-2. les superposer aux matériaux du modèle (`--textures`) et faire le rendu Cycles des 5 vues
-   (1024 échantillons, 3000 px) ;
+1. télécharger les modèles, textures et ciel Poly Haven (`assets.py --res 2k`, licence CC0) ;
+2. faire le rendu Cycles de toutes les vues (1024 échantillons, 3000 px) ;
 3. télécharger les images et la scène `.blend` texturée dans un zip.
 
 Dans Colab : *Exécution → Modifier le type d'exécution → GPU T4*, puis *Tout exécuter*.
@@ -98,8 +113,8 @@ blender --background --python build_batiment.py -- --view none --blend batiment.
 Ou sans installer Blender : `pip install bpy` puis `python build_batiment.py --view front --samples 64`.
 
 Options : `--view front|side|three_quarter|top|all|none`, `--samples`, `--res` (largeur en px),
-`--out` (dossier), `--blend` (chemin du .blend), `--gpu`, `--textures textures`
-(textures scannées téléchargées par `python textures.py`).
+`--out` (dossier), `--blend` (chemin du .blend), `--gpu`, `--textures DOSSIER` (par défaut
+`assets/textures` s'il existe).
 
 ## Organisation du script
 

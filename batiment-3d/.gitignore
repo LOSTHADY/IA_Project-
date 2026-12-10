@@ -1,3 +1,8 @@
 textures/
 *.blend1
 batiment_textures.blend
+assets/
+jeu/*.glb
+jeu/*.fbx
+batiment.blend
+*.blend1

@@ -628,9 +628,9 @@ TEX_USE = {
     # matériau : (rôles possibles, taille d'un motif en m, force de superposition, force du relief)
     "bois_brun": (["bois"], 1.2, 1.0, 0.6), "bois_sombre": (["bois"], 1.2, 0.9, 0.6),
     "bois_gris": (["bois"], 1.2, 1.0, 0.6),
-    "bleu_mur": (["peinture", "bois"], 1.6, 0.9, 0.5), "bleu_poteau": (["peinture", "bois"], 1.2, 0.8, 0.5),
-    "turquoise": (["peinture", "bois"], 1.4, 0.9, 0.5), "turquoise_rdc": (["peinture", "bois"], 1.6, 0.9, 0.5),
-    "jaune": (["peinture", "bois"], 1.6, 0.9, 0.5), "vert_bac": (["peinture", "rouille"], 1.0, 0.8, 0.4),
+    "bleu_mur": (["peinture", "bois"], 1.6, 0.55, 0.5), "bleu_poteau": (["peinture", "bois"], 1.2, 0.5, 0.5),
+    "turquoise": (["peinture", "bois"], 1.4, 0.55, 0.5), "turquoise_rdc": (["peinture", "bois"], 1.6, 0.55, 0.5),
+    "jaune": (["peinture", "bois"], 1.6, 0.5, 0.5), "vert_bac": (["peinture", "rouille"], 1.0, 0.6, 0.4),
     "tole_rouille": (["tole", "rouille"], 1.6, 0.85, 0.35), "tole_bleue": (["tole", "rouille"], 1.6, 0.7, 0.3),
     "tole_vieille": (["tole", "rouille"], 1.6, 0.9, 0.35), "store_metal": (["rouille", "tole"], 1.2, 0.5, 0.25),
     "enduit": (["enduit", "beton"], 2.0, 1.0, 0.7), "beton": (["beton"], 2.0, 0.9, 0.6),
@@ -1514,7 +1514,7 @@ def build_floor2():
     wins = [(0.4, 1.0, "bars"), (1.25, 2.05, "window"), (3.0, 4.0, "window"), (4.35, 4.95, "bars"),
             (5.3, 6.2, "door" if INTERIOR else "window")]
     zb2 = {k: (Z2L + 0.05 if k == "door" else 6.7) for k in ("door", "window", "bars")}
-    plank_wall(wl, -0.1, XL, Z2L, 7.6, "bois_brun", [(a, b, zb2[k], 7.42) for a, b, k in wins], plank=0.2)
+    plank_wall(wl, -0.1, XL, Z2L, 7.9 if INTERIOR else 7.6, "bois_brun", [(a, b, zb2[k], 7.42) for a, b, k in wins], plank=0.2)
     for a, b, k in wins:
         opening(wl, a, b, zb2[k], 7.42, k, mat="bois_sombre", frame="bleu_poteau")
     pipe(-0.1, -1.0, Z2L - 0.2, 7.55, 0.035, "bois_sombre")
@@ -1620,7 +1620,7 @@ def build_closure():
     if INTERIOR:
         B.aabb("enduit", 0.3, 0.55, 0.0, D, 0.0, Z1)
         wlft = Wall((0, 0, 0), "y", inward=-1)
-        plank_wall(wlft, 0.0, D, Z1, 7.6, "bois_brun", [(2.0, 3.0, 4.0, 5.0), (4.0, 5.0, 6.6, 7.3)], plank=0.2)
+        plank_wall(wlft, 0.0, D, Z1, 7.95, "bois_brun", [(2.0, 3.0, 4.0, 5.0), (4.0, 5.0, 6.6, 7.3)], plank=0.2)
         opening(wlft, 2.0, 3.0, 4.0, 5.0, "louvre", mat="bois_brun")
         opening(wlft, 4.0, 5.0, 6.6, 7.3, "louvre", mat="bois_brun")
         build_interior()
@@ -1944,6 +1944,34 @@ def setup_world():
     out = nt.nodes.new("ShaderNodeOutputWorld")
     nt.links.new(ms.outputs[0], out.inputs["Surface"])
 
+    hdr = os.path.join(ASSET_DIR, "hdri", "ciel.hdr")
+    if os.path.exists(hdr):
+        # ciel photographié (HDRI) : il éclaire la scène et apparaît en fond ; on le tourne pour placer
+        # son soleil devant à gauche, comme sur la référence
+        import numpy as np
+        img = bpy.data.images.load(hdr)
+        W, H = img.size
+        arr = np.empty(W * H * 4, np.float32)
+        img.pixels.foreach_get(arr)
+        lum = arr.reshape(H, W, 4)[:, :, :3].sum(axis=2)
+        row, col = np.unravel_index(np.argmax(lum), lum.shape)
+        alpha_h = (0.5 - (col + 0.5) / W) * 2 * math.pi     # projection équirectangulaire de Cycles
+        alpha_d = math.atan2(-0.52, -0.7)
+        theta = alpha_h - alpha_d
+        nt.nodes.clear()
+        tc = nt.nodes.new("ShaderNodeTexCoord")
+        mp = nt.nodes.new("ShaderNodeMapping")
+        mp.inputs["Rotation"].default_value = (0, 0, theta)
+        env = nt.nodes.new("ShaderNodeTexEnvironment")
+        env.image = img
+        bg = nt.nodes.new("ShaderNodeBackground")
+        bg.inputs["Strength"].default_value = 1.0
+        out = nt.nodes.new("ShaderNodeOutputWorld")
+        nt.links.new(tc.outputs["Generated"], mp.inputs["Vector"])
+        nt.links.new(mp.outputs[0], env.inputs["Vector"])
+        nt.links.new(env.outputs[0], bg.inputs["Color"])
+        nt.links.new(bg.outputs[0], out.inputs["Surface"])
+        print("HDRI", hdr, "soleil à", round(math.degrees((row + 0.5) / H * math.pi - math.pi / 2), 1), "° de hauteur")
     sun = bpy.data.lights.new("soleil", "SUN")
     sun.energy = 7.0
     sun.angle = math.radians(1.6)
@@ -1952,6 +1980,8 @@ def setup_world():
     SCENE.collection.objects.link(ob)
     direction = Vector((-0.7, -0.52, 0.62)).normalized()   # soleil haut, devant à gauche (ombres des galeries)
     ob.rotation_euler = (-direction).to_track_quat("-Z", "Y").to_euler()
+    if os.path.exists(hdr):
+        sun.energy = 0.0          # le soleil vient du ciel photographié
 
 
 def add_camera(name, loc, target, lens=50, ortho=None, shift=(0, 0)):
@@ -2004,7 +2034,7 @@ VIEW_OPTS = {
 for _v in INTERIOR_VIEWS:
     if _v.startswith("int_"):
         # boutiques éclairées aux néons : exposition plus forte ; logements : ampoules nues
-        VIEW_OPTS[_v] = {"mode": "interieur", "exposure": 1.5 if _v in ("int_epicerie", "int_tissus") else 0.35}
+        VIEW_OPTS[_v] = {"mode": "interieur", "exposure": 0.9 if _v in ("int_epicerie", "int_tissus") else 0.35}
 
 
 def tag_and_organize():
@@ -2097,12 +2127,13 @@ def setup_render(samples):
     SCENE.render.film_transparent = False
 
 
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "assets.py"), encoding="utf-8").read())
 exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "interieur.py"), encoding="utf-8").read())
 
 
 def build_all():
     build_materials()
-    apply_textures(ARGS.textures)
+    apply_textures(ARGS.textures or os.path.join(ASSET_DIR, "textures"))
     build_ground_and_street()
     build_ground_floor()
     build_floor1()
@@ -2140,7 +2171,7 @@ def apply_view(name):
     if mode == "plan":
         sun_dir = Vector((-0.25, -0.35, 0.9)).normalized()
     sun.rotation_euler = (-sun_dir).to_track_quat("-Z", "Y").to_euler()
-    SCENE.view_settings.exposure = 0.25 + opt.get("exposure", 0.0)
+    SCENE.view_settings.exposure = 0.6 + opt.get("exposure", 0.0)
     for ob in SCENE.objects:
         if ob.name.startswith("COL_") or ob.type == "CAMERA":
             ob.hide_render = True
