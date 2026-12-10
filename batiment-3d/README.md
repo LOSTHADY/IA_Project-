@@ -22,6 +22,54 @@ procéduraux (aucune texture externe), lumière et les 4 caméras des vues de r�
 La retouche (étalonnage chaud, contraste, vignettage, netteté, grain) se fait avec
 `python post.py renders/*.png`.
 
+## Intérieur
+
+Le bâtiment est entièrement aménagé (`interieur.py`, chargé par `build_batiment.py`).
+
+| Niveau | Contenu |
+|---|---|
+| Rez-de-chaussée | boutique de céréales, hall d'entrée avec escalier A et moto, boutique de tissus, quincaillerie, atelier de tailleur, épicerie (frigo, congélateur, casiers de boissons) |
+| 1er étage | logement A (salon, cuisine, escalier B vers ses chambres du 2e), palier commun, logement B (salon, chambre, cuisine), cage de l'escalier C, logement C (salon, 2 chambres, cuisine, douche/WC) |
+| 2e étage | 2 chambres du logement A sous la toiture, studio, terrasse avec citernes et linge |
+
+Circulation : porte du hall → escalier A → palier → galerie de façade (dessert les logements B et C
+et l'escalier C) → terrasse → galerie du 2e → studio.
+
+Mobilier : lits avec moustiquaires, canapés, tables, télévisions, armoires métalliques, ventilateurs
+de plafond, nattes, pagnes wax, réchauds à gaz et fourneaux, canaris, bassines, étagères de
+marchandises (rouleaux de tissu, pots de peinture, conserves, bouteilles), machines à coudre…
+Éclairage : ampoules nues et néons (lampes réelles dans la scène).
+
+Rendus : `renders/interieur/` : `coupe.png` (façade retirée), `plan_rdc.png`, `plan_e1.png`,
+`plan_e2.png` (plans d'étage vus de dessus) et 6 vues de pièces (`int_*.png`).
+
+```bash
+python build_batiment.py --view interieur --samples 64 --res 1600   # coupe, plans, pièces
+python build_batiment.py --view int_salon,plan_e1                    # vues au choix
+python build_batiment.py --sans-interieur --view exterieur           # façades seules (plus rapide)
+```
+
+## Utilisation dans un moteur de jeu
+
+```bash
+python build_batiment.py --view none --export-jeu export   # -> export/batiment.glb + export/batiment.fbx
+```
+
+`batiment.glb` est fourni dans `jeu/`. Organisation du fichier :
+
+- **Collections / nœuds par niveau** : `Niveau_0_RDC`, `Niveau_1_Etage`, `Niveau_2_Etage_terrasse`,
+  `Niveau_3_Toits`, `Portes`, `Lumieres`, `Collisions`, `Environnement`.
+- **Portes** (25) : un objet par vantail (`Porte_000`…), origine sur la charnière ; une rotation autour
+  de l'axe vertical les ouvre. Propriétés : `angle_ouverture_deg` (sens vers l'intérieur), `niveau`.
+- **Collisions** (125 boîtes simplifiées : murs avec les portes laissées libres, planchers, escaliers
+  en rampes, garde-corps) : objets `COL_xxx-colonly`, reconnus directement par **Godot** ; dans Unity
+  ou Unreal, s'en servir comme colliders (et ne pas les afficher).
+- `jeu/portes.gd` (Godot 4) et `jeu/Portes.cs` (Unity) : ouverture des portes par le joueur.
+
+Limite actuelle : les matériaux procéduraux de Blender ne passent pas dans les moteurs de jeu ;
+l'export utilise la couleur de référence de chaque matériau. Prochaine étape : cuire les textures
+(couleur, rugosité, normales) et alléger les toitures pour le temps réel.
+
 ## Rendu haute qualité sur Google Colab (sans carte graphique chez soi)
 
 [![Ouvrir dans Colab](https://colab.research.google.com/assets/colab-badge.svg)](https://colab.research.google.com/github/LOSTHADY/ia_project-/blob/batiment-3d/batiment-3d/rendu_colab.ipynb)
@@ -58,6 +106,7 @@ Options : `--view front|side|three_quarter|top|all|none`, `--samples`, `--res` (
 - **Repère** : x = façade (0 à 19,7 m), y = profondeur (0 = façade, négatif = rue), z = hauteur.
   Cotes déduites des vues (~81 px par mètre sur la vue de face).
 - **Corps** : gauche x 0–6,6 · milieu x 6,6–12,1 · droite x 12,1–19,7 ; niveaux 0 / 3,2 / 6,4 m (5,8 m à gauche).
+- `interieur.py` : planchers avec trémies, 3 escaliers, cloisons et portes, mobilier, lampes, collisions.
 - `build_ground_floor`, `build_floor1`, `build_floor2`, `build_right_block`, `build_roofs` :
   chaque niveau est décrit par des listes d'ouvertures (position, type : `louvre`, `shutter`,
   `door`, `roll`, `bars`, `window`) faciles à corriger.

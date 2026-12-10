@@ -36,7 +36,8 @@ ap.add_argument("--blend", default="")
 ap.add_argument("--gpu", action="store_true")
 ap.add_argument("--suffix", default="")
 ap.add_argument("--textures", default="", help="dossier créé par textures.py (textures scannées)")
-ap.add_argument("--passes", action="store_true", help="exporte profondeur + normales pour ControlNet")
+ap.add_argument("--sans-interieur", dest="no_interior", action="store_true", help="façades seules (plus rapide)")
+ap.add_argument("--export-jeu", dest="export_game", default="", help="dossier d'export GLB (Godot/Unity) + FBX (Unreal)")
 ARGS = ap.parse_args(argv)
 
 # ----------------------------------------------------------------------------
@@ -211,6 +212,7 @@ class N:
 
 
 MATS = {}
+REF = {}      # couleur de référence de chaque matériau (export moteur de jeu)
 
 
 def new_mat(name):
@@ -288,6 +290,7 @@ def wood_color(t, base, dark, light):
 
 def mat_wood(name, base, dark, light, rough=0.86, grime_s=0.6, dust=0.3):
     m, t = new_mat(name)
+    REF[name] = base
     c, grain = wood_color(t, srgb(base), srgb(dark), srgb(light))
     c = weather(t, c, strength=grime_s, dust=dust, edges=0.3, edge_col="b49a7c")
     fine = t.noise(40.0, 6.0, 0.7, t.coord((3, 3, 0.4)))
@@ -300,6 +303,7 @@ def mat_painted(name, paint, base="6e4a2c", dark="3b2716", light="9a7148", peel=
                 rough=0.84, grime_s=0.65, scale=3.0, stains=0.75):
     """Peinture ancienne : délavée, farineuse, écaillée par plaques, tachée, coulures."""
     m, t = new_mat(name)
+    REF[name] = paint
     wood, grain = wood_color(t, srgb(base), srgb(dark), srgb(light))
     pv = t.noise(0.7, 4.0, 0.55, t.coord())
     pcol = t.mix(t.maprange(pv, 0.3, 0.75, 0.0, 0.6), srgb(paint), srgb(fade))
@@ -335,6 +339,7 @@ def mat_metal(name, galv="8d9aa3", rust="623a22", rust2="85502e", amount=0.5, pa
     """Tôle ondulée : galvanisé terni, rouille par plaques + coulures dans le sens de la pente,
     rouille concentrée sur les bords des feuilles (UV), mousse et crasse pour les vieux toits."""
     m, t = new_mat(name)
+    REF[name] = painted or galv
     rnd = t.objrand()
     gv = t.noise(1.5, 5.0, 0.55, t.coord())
     base = t.mix(t.maprange(gv, 0.25, 0.75, 0.0, 1.0), srgb(galv), srgb("6a6e70"))
@@ -378,6 +383,7 @@ def mat_metal(name, galv="8d9aa3", rust="623a22", rust2="85502e", amount=0.5, pa
 
 def mat_stucco(name, col="c9b58f", grime_s=0.7):
     m, t = new_mat(name)
+    REF[name] = col
     v = t.noise(1.5, 6.0, 0.6, t.coord())
     c = t.ramp(v, [(0.3, srgb("9c805c")), (0.55, srgb(col)), (0.8, srgb("dcc6a0"))])
     patch = t.noise(3.0, 8.0, 0.62, t.coord())
@@ -400,6 +406,7 @@ def mat_stucco(name, col="c9b58f", grime_s=0.7):
 
 def mat_concrete(name, col="9a978f", tiles=False, paint=None, sand=False):
     m, t = new_mat(name)
+    REF[name] = paint or col
     v = t.noise(2.0, 8.0, 0.6, t.coord())
     c = t.ramp(v, [(0.25, srgb("6f665d")), (0.55, srgb(col)), (0.8, srgb("b8ab9c"))])
     if paint:
@@ -435,6 +442,7 @@ def mat_concrete(name, col="9a978f", tiles=False, paint=None, sand=False):
 
 def mat_asphalt(name):
     m, t = new_mat(name)
+    REF[name] = "46433f"
     v = t.noise(0.6, 5.0, 0.55, t.coord())
     c = t.ramp(v, [(0.3, srgb("3d3a38")), (0.7, srgb("57524e"))])
     g = t.noise(180.0, 2.0, 0.5, t.coord())
@@ -464,6 +472,7 @@ def mat_asphalt(name):
 
 def mat_plastic(name, col, rough=0.45, dust=0.7):
     m, t = new_mat(name)
+    REF[name] = col
     geo = t.n("ShaderNodeNewGeometry")
     nz = t.sep(geo.outputs["Normal"]).outputs[2]
     dm = t.math("MULTIPLY", t.maprange(nz, 0.2, 0.9, 0.0, dust), t.noise(5.0, 6.0, 0.6, t.coord()))
@@ -477,6 +486,7 @@ def mat_plastic(name, col, rough=0.45, dust=0.7):
 
 def mat_fabric(name, col, stain="8a6f45"):
     m, t = new_mat(name)
+    REF[name] = col
     s = t.noise(3.0, 8.0, 0.6, t.coord())
     c = t.mix(t.maprange(s, 0.45, 0.75, 0.0, 0.8), srgb(col), srgb(stain))
     drip = t.noise(2.5, 5.0, 0.6, t.coord((12, 12, 0.7)))
@@ -499,12 +509,14 @@ def mat_fabric(name, col, stain="8a6f45"):
 
 def mat_flat(name, col, rough=1.0):
     m, t = new_mat(name)
+    REF[name] = col
     t.out(t.o(t.bsdf(srgb(col), rough)))
     return m
 
 
 def mat_terracotta(name):
     m, t = new_mat(name)
+    REF[name] = "8f6a48"
     v = t.noise(4.0, 6.0, 0.6, t.coord())
     c = t.ramp(v, [(0.3, srgb("6e4a32")), (0.7, srgb("a7825c"))])
     c = weather(t, c, ground=0.6, strength=0.5, dust=0.7, edges=0.2)
@@ -514,6 +526,7 @@ def mat_terracotta(name):
 
 def mat_leaves(name, a="2d3a17", b="6f7d30"):
     m, t = new_mat(name)
+    REF[name] = b
     isl = t.island()
     c = t.ramp(isl, [(0.0, srgb(a)), (0.6, srgb("4b5a22")), (1.0, srgb(b))])
     v = t.noise(0.8, 3.0, 0.5, t.coord())
@@ -531,12 +544,14 @@ def mat_leaves(name, a="2d3a17", b="6f7d30"):
 
 def mat_rubber(name, col="141414"):
     m, t = new_mat(name)
+    REF[name] = col
     t.out(t.o(t.bsdf(srgb(col), 0.6, spec=0.4)))
     return m
 
 
 def mat_glass(name):
     m, t = new_mat(name)
+    REF[name] = "1a1d20"
     dirt = t.noise(3.0, 8.0, 0.6, t.coord())
     streak = t.noise(2.0, 5.0, 0.6, t.coord((14, 14, 0.6)))
     d = t.math("MAXIMUM", t.maprange(dirt, 0.4, 0.75, 0.0, 0.8), t.maprange(streak, 0.55, 0.8, 0.0, 0.5))
@@ -549,6 +564,7 @@ def mat_glass(name):
 
 def mat_sand(name):
     m, t = new_mat(name)
+    REF[name] = "a88f70"
     v = t.noise(3.0, 8.0, 0.6, t.coord())
     c = t.ramp(v, [(0.3, srgb("8b7356")), (0.6, srgb("a88f70")), (0.85, srgb("c2aa88"))])
     g = t.noise(250.0, 2.0, 0.5, t.coord())
@@ -602,6 +618,7 @@ def build_materials():
     mat_sand("sable")
     mat_leaves("herbe", "6b6a3a", "b0a46a")
     mat_concrete("terre", "7d6650")
+    build_interior_materials()
 
 
 # ----------------------------------------------------------------------------
@@ -715,16 +732,28 @@ def apply_textures(tex_dir):
 # ----------------------------------------------------------------------------
 # Constructeur de géométrie : on fusionne les boîtes par matériau
 # ----------------------------------------------------------------------------
+NIVEAUX = {0: "Niveau_0_RDC", 1: "Niveau_1_Etage", 2: "Niveau_2_Etage_terrasse", 3: "Niveau_3_Toits"}
+
+
+def level_of(z):
+    """Niveau d'un élément d'après la hauteur de son centre."""
+    return 0 if z < 3.0 else 1 if z < 5.5 else 2 if z < 8.6 else 3
+
+
 class Builder:
+    """Fusionne les boîtes par (matériau, niveau, façade) : un objet par groupe.
+    Le tri par niveau sert aux plans d'étage et aux collections du moteur de jeu ;
+    le drapeau façade (centre devant y = 0,2 m) sert à la vue en coupe."""
+
     def __init__(self):
         self.parts = {}
 
-    def _get(self, mat):
-        return self.parts.setdefault(mat, ([], []))
+    def _get(self, mat, c):
+        return self.parts.setdefault((mat, level_of(c.z), c.y < 0.2), ([], []))
 
     def box(self, mat, center, size, rot=None):
-        verts, faces = self._get(mat)
         c = Vector(center)
+        verts, faces = self._get(mat, c)
         sx, sy, sz = (s / 2 for s in size)
         R = rot if rot is not None else Matrix.Identity(3)
         base = len(verts)
@@ -737,9 +766,25 @@ class Builder:
     def aabb(self, mat, x0, x1, y0, y1, z0, z1):
         self.box(mat, ((x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2), (abs(x1 - x0), abs(y1 - y0), abs(z1 - z0)))
 
-    def finish(self, bevel=0.006):
+    def cyl(self, mat, center, r, h, rot=None, seg=10):
+        """Prisme à seg côtés (axe local z), centré sur center."""
+        c = Vector(center)
+        verts, faces = self._get(mat, c)
+        R = rot if rot is not None else Matrix.Identity(3)
+        base = len(verts)
+        for zz in (-h / 2, h / 2):
+            for i in range(seg):
+                a = 2 * math.pi * i / seg
+                verts.append(c + R @ Vector((r * math.cos(a), r * math.sin(a), zz)))
+        faces.append(tuple(base + i for i in reversed(range(seg))))
+        faces.append(tuple(base + seg + i for i in range(seg)))
+        for i in range(seg):
+            j = (i + 1) % seg
+            faces.append((base + i, base + j, base + seg + j, base + seg + i))
+
+    def finish(self, bevel=0.006, prefix="B"):
         made = []
-        for mat, (verts, faces) in self.parts.items():
+        for (mat, lvl, front), (verts, faces) in self.parts.items():
             if not verts:
                 continue
             me = bpy.data.meshes.new(f"m_{mat}")
@@ -747,8 +792,10 @@ class Builder:
             me.update()
             uvl = me.uv_layers.new(name="UVMap")
             uvl.data.foreach_set("uv", [0.5] * (2 * len(uvl.data)))
-            ob = bpy.data.objects.new(f"B_{mat}", me)
+            ob = bpy.data.objects.new(f"{prefix}_{mat}_N{lvl}{'_fac' if front else ''}", me)
             ob.data.materials.append(MATS[mat])
+            ob["niveau"] = lvl
+            ob["facade"] = bool(front)
             SCENE.collection.objects.link(ob)
             made.append(ob)
             if bevel and mat not in ("interieur",):
@@ -759,6 +806,40 @@ class Builder:
                 md.angle_limit = math.radians(40)
         self.parts = {}
         return made
+
+    def finish_joined(self, name, pivot, bevel=0.004):
+        """Un seul objet (plusieurs matériaux), origine sur le pivot (charnière d'une porte)."""
+        pivot = Vector(pivot)
+        verts, faces, mats, fm = [], [], [], []
+        for (mat, lvl, front), (v, f) in self.parts.items():
+            if mat not in mats:
+                mats.append(mat)
+            mi = mats.index(mat)
+            base = len(verts)
+            verts += [p - pivot for p in v]
+            faces += [tuple(base + i for i in fa) for fa in f]
+            fm += [mi] * len(f)
+        me = bpy.data.meshes.new(name)
+        me.from_pydata([tuple(v) for v in verts], [], faces)
+        for mt in mats:
+            me.materials.append(MATS[mt])
+        me.polygons.foreach_set("material_index", fm)
+        me.update()
+        uvl = me.uv_layers.new(name="UVMap")
+        uvl.data.foreach_set("uv", [0.5] * (2 * len(uvl.data)))
+        ob = bpy.data.objects.new(name, me)
+        ob.location = pivot
+        ob["niveau"] = level_of(pivot.z + 1.0)
+        ob["facade"] = bool(pivot.y < 0.2)
+        SCENE.collection.objects.link(ob)
+        if bevel:
+            md = ob.modifiers.new("bevel", "BEVEL")
+            md.width = bevel
+            md.segments = 1
+            md.limit_method = "ANGLE"
+            md.angle_limit = math.radians(40)
+        self.parts = {}
+        return ob
 
 
 B = Builder()
@@ -894,9 +975,15 @@ def opening(wall, u0, u1, z0, z1, kind, mat="turquoise", frame="bois_sombre", th
             while z < z1 - 0.07:
                 wall.box(mat, (a + b) / 2, din, z, b - a - 0.08, 0.075, 0.012, tilt=math.radians(-40))
                 z += 0.065
-    elif kind in ("shutter", "door"):
+    elif kind == "door":
+        n = 2 if w > 0.95 else 1
+        for i in range(n):
+            a = u0 + i * w / n
+            door_leaf(wall, a + 0.004, a + w / n - 0.004, z0 + 0.005, z1 - 0.005, mat, din,
+                      hinge="left" if i == 0 else "right")
+    elif kind == "shutter":
         n = 2 if w > 0.7 else 1
-        open_leaf = kind == "shutter" and not wall.flip and random.random() < 0.4
+        open_leaf = not wall.flip and random.random() < 0.4
         if open_leaf:
             # vantail droit ouvert vers l'extérieur, intérieur sombre et rideau visibles
             lw = w / n
@@ -917,10 +1004,8 @@ def opening(wall, u0, u1, z0, z1, kind, mat="turquoise", frame="bois_sombre", th
                 pw = min(0.11, b - pu)
                 wall.box(mat, pu + pw / 2, din + random.uniform(-0.004, 0.004), zc, pw - 0.006, 0.03, h - 0.01)
                 pu += pw
-            for zz in (z0 + 0.25, z1 - 0.25) + ((zc,) if kind == "door" else ()):
+            for zz in (z0 + 0.25, z1 - 0.25):
                 wall.box(mat, (a + b) / 2, din - 0.025, zz, b - a - 0.03, 0.025, 0.08)
-            if kind == "door":
-                wall.box("bois_sombre", (a + b) / 2, din - 0.03, (zc + z1 - 0.25) / 2, (b - a) * 0.55, 0.02, (z1 - zc) * 0.55)
     elif kind == "roll":
         z = z0
         while z < z1 - 0.005:
@@ -945,6 +1030,41 @@ def opening(wall, u0, u1, z0, z1, kind, mat="turquoise", frame="bois_sombre", th
         wall.box(frame, uc, din, zc + h * 0.1, w, 0.04, 0.05)
         if random.random() < 0.3:   # carreau cassé remplacé par du carton
             wall.box("carton", uc - w / 4, din - 0.002, zc - h / 4, w / 2 - 0.04, 0.004, h / 2 - 0.06)
+
+
+DOORS = []
+
+
+def door_leaf(wall, u0, u1, z0, z1, mat, d, hinge="left", name=None, panel=True):
+    """Vantail de porte = objet séparé dont l'origine est sur la charnière (axe vertical) :
+    il suffit de le tourner autour de Z pour l'ouvrir (Blender ou moteur de jeu)."""
+    global B
+    saved = B
+    B = Builder()
+    w, h = u1 - u0, z1 - z0
+    zc = (z0 + z1) / 2
+    pu = u0
+    while pu < u1 - 0.01:
+        pw = min(0.11, u1 - pu)
+        wall.box(mat, pu + pw / 2, d + random.uniform(-0.003, 0.003), zc, pw - 0.006, 0.03, h - 0.01)
+        pu += pw
+    for zz in (z0 + 0.25, zc, z1 - 0.25):
+        wall.box(mat, (u0 + u1) / 2, d - 0.025, zz, w - 0.03, 0.025, 0.08)
+    if panel:
+        wall.box("bois_sombre", (u0 + u1) / 2, d - 0.03, (zc + z1 - 0.25) / 2, w * 0.55, 0.02, (z1 - zc) * 0.55)
+    hu = u0 if hinge == "left" else u1
+    for side in (-1, 1):
+        wall.box("metal_alu", (u1 - 0.08) if hinge == "left" else (u0 + 0.08), d + side * 0.04, z0 + 1.0, 0.03, 0.03, 0.12)
+    pivot = wall.w(hu, d, z0)
+    ob = B.finish_joined(name or f"Porte_{len(DOORS):03d}", pivot)
+    B = saved
+    leaf = wall.U if hinge == "left" else -wall.U
+    s_in = 1 if Vector((0, 0, 1)).cross(leaf).dot(wall.V) > 0 else -1
+    ob["porte"] = 1
+    ob["axe_rotation"] = "Z"
+    ob["angle_ouverture_deg"] = 95 * s_in   # sens d'ouverture vers l'intérieur
+    DOORS.append(ob)
+    return ob
 
 
 def curtain(wall, u0, u1, z0, z1, d):
@@ -1262,7 +1382,9 @@ def grass(name, spots, mat="herbe", n=14, hmax=0.3):
 # ----------------------------------------------------------------------------
 # LE BÂTIMENT
 # ----------------------------------------------------------------------------
-X0, XL, XM, X1 = 0.0, 6.6, 12.1, 19.7   # limites des 3 corps : gauche (jaune), milieu (bleu), droite (terrasse)
+X0, XL, XM, X1 = 0.0, 6.6, 12.1, 19.7
+INTERIOR = not ARGS.no_interior
+TREMIE_C = (12.15, 13.15, 1.9, 6.15)       # trémie de l'escalier vers la terrasse (x0, x1, y0, y1)   # limites des 3 corps : gauche (jaune), milieu (bleu), droite (terrasse)
 D = 7.0                                 # profondeur
 Z1, Z2, Z2L = 3.2, 6.4, 5.8             # niveaux : 1er étage, 2e étage (milieu/droite), 2e étage (gauche)
 
@@ -1281,10 +1403,10 @@ def build_ground_floor():
     # --- corps gauche : enduit beige ---
     wl = Wall((0, 0, zb), "x")
     left_open = [(2.53, 2.96, 0.95, 2.6, "shutter", "bois_sombre"),
-                 (2.99, 3.46, 0.8, 2.6, "door", "turquoise"),
+                 (2.99, 3.46, 0.6, 2.6, "door", "turquoise"),
                  (3.52, 3.90, 0.95, 2.6, "louvre", "bois_sombre"),
                  (4.44, 4.94, 0.95, 2.6, "bars", "bois_sombre"),
-                 (4.98, 5.40, 0.8, 2.6, "door", "turquoise"),
+                 (4.98, 5.40, 0.6, 2.6, "door", "turquoise"),
                  (5.50, 6.30, 0.95, 2.6, "shutter", "bois_brun")]
     solid_wall(wl, 0.5, XL, 0.0, Z1 - zb - 0.2, "enduit", [o[:4] for o in left_open])
     for o in left_open:
@@ -1336,8 +1458,13 @@ def build_floor1():
     # --- gauche : façade jaune ---
     wl = Wall((0, 0, 0), "x")
     win = (3.15, 3.85, 3.95, 5.25)
-    plank_wall(wl, 0.0, XL, Z1, Z2L - 0.2, "jaune", [win], plank=0.36, jitter=0.01)
+    porte_palier = (5.0, 5.75, Z1 + 0.05, 5.3)
+    plank_wall(wl, 0.0, XL, Z1, Z2L - 0.2, "jaune", [win, porte_palier], plank=0.36, jitter=0.01)
     opening(wl, *win, "louvre", mat="bleu_poteau", frame="bois_sombre")
+    if INTERIOR:
+        opening(wl, *porte_palier, "door", mat="bleu_poteau", frame="bois_sombre")
+    else:
+        opening(wl, *porte_palier, "shutter", mat="bleu_poteau", frame="bois_sombre")
     for x in (0.95, 2.0, 2.75, 4.2, 5.0, 5.75):
         B.aabb("bois_brun", x - 0.04, x + 0.04, -0.05, 0.0, Z1, Z2L - 0.2)  # couvre-joints
     railing((0.0, -0.9), (1.05, -0.9), Z1 + 0.03, 0.78, "bois_brun")
@@ -1350,12 +1477,15 @@ def build_floor1():
     # --- milieu + droite : galerie ---
     wf = Wall((0, 0, 0), "x")
     zw0, zw1 = 3.62, 5.3
-    wins = [(7.4, 8.6, "shutter"), (9.3, 11.0, "louvre"), (11.85, 13.2, "shutter"), (13.7, 14.4, "louvre"),
-            (14.7, 15.3, "bars"), (15.6, 16.25, "shutter"), (16.35, 17.3, "louvre"), (17.55, 18.25, "shutter"),
-            (18.7, 19.4, "bars")]
-    plank_wall(wf, XL, X1, Z1 + 0.03, Z2 - 0.25, "bois_brun", [(a, b, zw0, zw1) for a, b, _ in wins], plank=0.19)
+    wins = [(7.4, 8.3, "door"), (9.0, 10.4, "louvre"), (10.9, 11.8, "shutter"), (12.25, 13.1, "door"),
+            (13.7, 14.4, "louvre"), (14.7, 15.4, "door"), (15.6, 16.25, "shutter"), (16.45, 17.3, "louvre"),
+            (17.55, 18.25, "shutter"), (18.7, 19.4, "bars")]
+    if not INTERIOR:
+        wins = [(a, b, "shutter" if k == "door" else k) for a, b, k in wins]
+    zz = {k: ((Z1 + 0.05) if k == "door" else zw0) for k in ("door", "louvre", "shutter", "bars")}
+    plank_wall(wf, XL, X1, Z1 + 0.03, Z2 - 0.25, "bois_brun", [(a, b, zz[k], zw1) for a, b, k in wins], plank=0.19)
     for a, b, k in wins:
-        opening(wf, a, b, zw0, zw1, k, mat="bois_sombre" if k != "louvre" else "bois_brun", frame="bleu_poteau")
+        opening(wf, a, b, zz[k], zw1, k, mat="bois_sombre" if k != "louvre" else "bois_brun", frame="bleu_poteau")
     posts = [6.67, 9.15, 11.35, 13.45, 14.5, 15.45, 17.45, 18.4, 19.62]
     for x in posts:
         post(x, -1.52, Z1, Z2 - 0.2, "bleu_poteau" if x not in (6.67, 13.45) else "bois_brun", 0.14)
@@ -1381,10 +1511,12 @@ def build_floor2():
     for xp in (-0.08, 1.1, 2.9, 4.6, 6.45):
         post(xp, -1.45, Z2L, 7.62, "bois_brun", 0.12)
     wl = Wall((0, 0, 0), "x")
-    wins = [(0.4, 1.0, "bars"), (1.25, 2.05, "window"), (3.0, 4.0, "window"), (4.35, 4.95, "bars"), (5.3, 6.2, "window")]
-    plank_wall(wl, -0.1, XL, Z2L, 7.6, "bois_brun", [(a, b, 6.7, 7.42) for a, b, _ in wins], plank=0.2)
+    wins = [(0.4, 1.0, "bars"), (1.25, 2.05, "window"), (3.0, 4.0, "window"), (4.35, 4.95, "bars"),
+            (5.3, 6.2, "door" if INTERIOR else "window")]
+    zb2 = {k: (Z2L + 0.05 if k == "door" else 6.7) for k in ("door", "window", "bars")}
+    plank_wall(wl, -0.1, XL, Z2L, 7.6, "bois_brun", [(a, b, zb2[k], 7.42) for a, b, k in wins], plank=0.2)
     for a, b, k in wins:
-        opening(wl, a, b, 6.7, 7.42, k, mat="bois_sombre", frame="bleu_poteau")
+        opening(wl, a, b, zb2[k], 7.42, k, mat="bois_sombre", frame="bleu_poteau")
     pipe(-0.1, -1.0, Z2L - 0.2, 7.55, 0.035, "bois_sombre")
 
     # --- milieu : bloc bleu ---
@@ -1394,7 +1526,8 @@ def build_floor2():
         B.aabb("bois_brun", x, min(x + 0.18, X1 + 0.05) - 0.006, -1.62, 0.0, Z2, Z2 + 0.03)
         x += 0.18
     wm = Wall((0, 0, 0), "x")
-    wins = [(7.47, 8.4, 6.95, 8.1, "shutter"), (9.07, 10.0, 7.0, 7.95, "louvre"), (10.6, 11.5, 7.0, 7.95, "louvre")]
+    wins = [(7.47, 8.4, (Z2 + 0.05) if INTERIOR else 6.95, 8.1, "door" if INTERIOR else "shutter"),
+            (9.07, 10.0, 7.0, 7.95, "louvre"), (10.6, 11.5, 7.0, 7.95, "louvre")]
     plank_wall(wm, 6.9, XM, Z2, 8.5, "bleu_mur", [w[:4] for w in wins], plank=0.21)
     for a, b, c, d, k in wins:
         opening(wm, a, b, c, d, k, mat="bois_sombre" if k == "shutter" else "bleu_poteau", frame="bois_sombre")
@@ -1435,7 +1568,12 @@ def build_right_block():
     # terrasse : plancher
     y = -1.6
     while y < D:
-        B.aabb("bois_gris", XM, xr, y, min(y + 0.2, D) - 0.008, Z2, Z2 + 0.035)
+        y1 = min(y + 0.2, D) - 0.008
+        if INTERIOR and y1 > TREMIE_C[2] and y < TREMIE_C[3]:
+            B.aabb("bois_gris", XM, TREMIE_C[0], y, y1, Z2, Z2 + 0.035)
+            B.aabb("bois_gris", TREMIE_C[1], xr, y, y1, Z2, Z2 + 0.035)
+        else:
+            B.aabb("bois_gris", XM, xr, y, y1, Z2, Z2 + 0.035)
         y += 0.2
     # appentis (toit sur poteaux)
     for xp, yp in ((15.5, -1.1), (15.5, 2.0), (15.5, 5.2), (13.0, -1.1)):
@@ -1478,7 +1616,15 @@ def build_right_block():
 
 
 def build_closure():
-    """Murs arrière / gauche et volumes intérieurs sombres (rien ne doit être transparent)."""
+    """Murs arrière / gauche. Sans intérieur : volumes sombres et planchers pleins."""
+    if INTERIOR:
+        B.aabb("enduit", 0.3, 0.55, 0.0, D, 0.0, Z1)
+        wlft = Wall((0, 0, 0), "y", inward=-1)
+        plank_wall(wlft, 0.0, D, Z1, 7.6, "bois_brun", [(2.0, 3.0, 4.0, 5.0), (4.0, 5.0, 6.6, 7.3)], plank=0.2)
+        opening(wlft, 2.0, 3.0, 4.0, 5.0, "louvre", mat="bois_brun")
+        opening(wlft, 4.0, 5.0, 6.6, 7.3, "louvre", mat="bois_brun")
+        build_interior()
+        return
     B.aabb("interieur", 0.55, 19.55, 0.3, D - 0.2, 0.16, Z1 - 0.25)
     B.aabb("interieur", 0.2, 19.55, 0.3, D - 0.2, Z1 + 0.05, Z2 - 0.3)
     B.aabb("interieur", 0.0, 6.8, 0.3, D - 0.2, Z2L + 0.05, 7.55)
@@ -1682,9 +1828,9 @@ def build_props():
     barrel("fut_2", 18.35, 6.4, z, "plastique_rouge")
     chair(16.9, 5.9, z, "plastique_blanc", 2.6)
     chair(17.4, 6.2, z, "plastique_blanc", 2.9)
-    crate(12.6, 6.3, z, rot=0.0)
-    crate(12.6, 6.3, z + 0.3, rot=0.2)
-    crate(12.6, 5.85, z, rot=-0.1)
+    crate(14.9, 4.9, z, rot=0.0)
+    crate(14.9, 4.9, z + 0.3, rot=0.2)
+    crate(15.35, 4.55, z, rot=-0.1)
     bucket("seau_4", 14.4, 0.6, z, "plastique_rouge")
     for i, (x, y) in enumerate([(15.0, 6.3), (14.6, 6.5)]):
         sack(f"sac_t{i}", x, y, z, 0.3)
@@ -1832,7 +1978,76 @@ VIEWS = {
     "three_quarter": ((25.0, -17.5, 11.0), (9.4, 2.2, 4.3), 30, None, 848 / 524, (0, 0)),
     "top": ((10.2, 2.7, 60.0), (10.2, 2.7, 0.0), 50, 25.0, 688 / 524, (0, 0)),
     "detail": ((9.6, -9.0, 1.75), (11.6, 0.0, 3.0), 30, None, 16 / 10, (0, 0)),
+    # --- intérieur
+    "coupe": ((9.85, -30.0, 4.3), (9.85, 0.0, 4.3), 50, 21.6, 1.9, (0, 0)),
+    "plan_rdc": ((9.85, 3.0, 40.0), (9.85, 3.0, 0.0), 50, 21.4, 2.3, (0, 0)),
+    "plan_e1": ((9.85, 3.0, 40.0), (9.85, 3.0, 0.0), 50, 21.4, 2.3, (0, 0)),
+    "plan_e2": ((9.85, 3.0, 40.0), (9.85, 3.0, 0.0), 50, 21.4, 2.3, (0, 0)),
+    "int_epicerie": ((16.65, 0.35, 1.7), (18.4, 6.2, 1.15), 15, None, 16 / 10, (0, 0)),
+    "int_tissus": ((9.75, 0.45, 1.75), (7.3, 5.6, 1.25), 15, None, 16 / 10, (0, 0)),
+    "int_escalier": ((4.25, 6.4, 1.55), (6.0, 2.6, 2.7), 15, None, 16 / 10, (0, 0)),
+    "int_salon": ((11.85, 0.35, 4.85), (7.0, 3.2, 4.1), 15, None, 16 / 10, (0, 0)),
+    "int_chambre": ((9.45, 3.8, 5.05), (7.2, 6.6, 3.8), 15, None, 16 / 10, (0, 0)),
+    "int_studio": ((11.85, 0.35, 7.95), (7.2, 5.6, 7.0), 15, None, 16 / 10, (0, 0)),
 }
+
+
+EXTERIOR_VIEWS = ["front", "side", "three_quarter", "top", "detail"]
+INTERIOR_VIEWS = ["coupe", "plan_rdc", "plan_e1", "plan_e2", "int_epicerie", "int_tissus", "int_escalier",
+                  "int_salon", "int_chambre", "int_studio"]
+VIEW_OPTS = {
+    "coupe": {"mode": "coupe", "exposure": 0.45},
+    "plan_rdc": {"mode": "plan", "level": 0, "clip": 40.0 - 2.25, "exposure": 0.35},
+    "plan_e1": {"mode": "plan", "level": 1, "clip": 40.0 - 5.1, "exposure": 0.35},
+    "plan_e2": {"mode": "plan", "level": 2, "clip": 40.0 - 7.45, "exposure": 0.35},
+}
+for _v in INTERIOR_VIEWS:
+    if _v.startswith("int_"):
+        # boutiques éclairées aux néons : exposition plus forte ; logements : ampoules nues
+        VIEW_OPTS[_v] = {"mode": "interieur", "exposure": 1.5 if _v in ("int_epicerie", "int_tissus") else 0.35}
+
+
+def tag_and_organize():
+    """Niveau / façade pour chaque objet, puis rangement en collections (utile au moteur de jeu)."""
+    roofs = ("toit_g", "toit_m", "appentis", "bache")
+    for ob in SCENE.objects:
+        if "niveau" in ob:
+            continue
+        if ob.type in ("MESH", "CURVE"):
+            pts = [ob.matrix_world @ Vector(c) for c in ob.bound_box]
+            c = sum(pts, Vector()) / 8
+        else:
+            c = ob.matrix_world.translation
+        ob["niveau"] = 3 if ob.name.startswith(roofs) else level_of(c.z)
+        ob["facade"] = bool(c.y < 0.2)
+    cols = {}
+
+    def col(name):
+        if name not in cols:
+            c = bpy.data.collections.new(name)
+            SCENE.collection.children.link(c)
+            cols[name] = c
+        return cols[name]
+
+    tree_set = set(o.name for o in TREES)
+    for ob in list(SCENE.objects):
+        if ob.name.startswith("COL_"):
+            dest = "Collisions"
+        elif "porte" in ob:
+            dest = "Portes"
+        elif ob.type == "LIGHT":
+            dest = "Lumieres"
+        elif ob.type == "CAMERA":
+            dest = "Cameras"
+        elif ob.name in tree_set:
+            dest = "Environnement"
+        elif ob["niveau"] == 0 and ob["facade"] and ob.name.startswith(("B_asphalte", "B_trottoir", "sable_", "herbes")):
+            dest = "Environnement"
+        else:
+            dest = NIVEAUX[ob["niveau"]]
+        for c in ob.users_collection:
+            c.objects.unlink(ob)
+        col(dest).objects.link(ob)
 
 
 def setup_render(samples):
@@ -1882,6 +2097,9 @@ def setup_render(samples):
     SCENE.render.film_transparent = False
 
 
+exec(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "interieur.py"), encoding="utf-8").read())
+
+
 def build_all():
     build_materials()
     apply_textures(ARGS.textures)
@@ -1897,20 +2115,62 @@ def build_all():
     build_roofs()
     B.finish()
     build_awnings()
+    if INTERIOR:
+        make_collisions()
     setup_world()
     for name, (loc, tgt, lens, ortho, ratio, shift) in VIEWS.items():
-        add_camera("cam_" + name, loc, tgt, lens, ortho, shift)
+        if name in INTERIOR_VIEWS and not INTERIOR:
+            continue
+        cam = add_camera("cam_" + name, loc, tgt, lens, ortho, shift)
+        opt = VIEW_OPTS.get(name, {})
+        if "clip" in opt:
+            cam.data.clip_start = opt["clip"]
+        if name.startswith("int_"):
+            cam.data.clip_start = 0.05
+    tag_and_organize()
+
+
+def apply_view(name):
+    """Visibilité, exposition et soleil propres à chaque vue."""
+    opt = VIEW_OPTS.get(name, {})
+    mode = opt.get("mode", "exterieur")
+    tree_set = set(o.name for o in TREES)
+    sun = bpy.data.objects["soleil"]
+    sun_dir = Vector((-0.7, -0.52, 0.62)).normalized()
+    if mode == "plan":
+        sun_dir = Vector((-0.25, -0.35, 0.9)).normalized()
+    sun.rotation_euler = (-sun_dir).to_track_quat("-Z", "Y").to_euler()
+    SCENE.view_settings.exposure = 0.25 + opt.get("exposure", 0.0)
+    for ob in SCENE.objects:
+        if ob.name.startswith("COL_") or ob.type == "CAMERA":
+            ob.hide_render = True
+            continue
+        hide = False
+        if ob.name in tree_set:
+            hide = name in ("front", "side") or mode in ("coupe", "plan")
+        elif ob.type == "LIGHT" and ob.name.startswith("Lum_"):
+            hide = mode == "exterieur" or (mode == "plan" and ob.get("niveau", 0) > opt["level"])
+        elif mode == "coupe":
+            hide = bool(ob.get("facade", False))
+        if "porte" in ob and ob.get("facade") and "angle_ouverture_deg" in ob:
+            # portes d'entrée ouvertes pour les vues intérieures (lumière du jour), fermées sinon
+            ouvrir = mode in ("interieur", "plan") and ob.get("niveau", 0) <= 1
+            ob.rotation_euler.z = math.radians(ob["angle_ouverture_deg"] * 0.8) if ouvrir else 0.0
+        elif mode == "plan":
+            hide = ob.get("niveau", 0) > opt["level"] or "plafond" in ob.name
+        ob.hide_render = hide
 
 
 def render(view, samples, res, outdir):
     setup_render(samples)
     os.makedirs(outdir, exist_ok=True)
-    names = list(VIEWS) if view == "all" else [view]
+    groups = {"all": EXTERIOR_VIEWS + (INTERIOR_VIEWS if INTERIOR else []), "exterieur": EXTERIOR_VIEWS,
+              "interieur": INTERIOR_VIEWS}
+    names = groups.get(view, view.split(","))
     for name in names:
         ratio = VIEWS[name][4]
         SCENE.camera = bpy.data.objects["cam_" + name]
-        for ob in TREES:
-            ob.hide_render = name in ("front", "side")
+        apply_view(name)
         SCENE.render.resolution_x = res
         SCENE.render.resolution_y = int(res / ratio)
         SCENE.render.resolution_percentage = 100
@@ -1919,78 +2179,38 @@ def render(view, samples, res, outdir):
         print("RENDU", SCENE.render.filepath)
 
 
-DEPTH_RANGE = {"detail": (6.0, 20.0), "front": (44.0, 60.0), "side": (36.0, 64.0), "three_quarter": (16.0, 58.0), "top": (49.5, 60.5)}
-
-
-def render_passes(res, outdir):
-    """Cartes pour ControlNet : profondeur (proche = blanc) et normales en espace caméra."""
-    outdir = os.path.join(outdir, "controlnet")
+def export_game(outdir):
+    """Export GLB (Godot, Unity) et FBX (Unreal). Les matériaux procéduraux ne passent pas dans les
+    moteurs : ils sont remplacés ici par leur couleur de référence (textures cuites = étape suivante).
+    Collisions : objets COL_xxx-colonly (reconnus tels quels par Godot)."""
     os.makedirs(outdir, exist_ok=True)
-    SCENE.render.engine = "CYCLES"
-    SCENE.cycles.samples = 16
-    SCENE.cycles.use_denoising = False
-    SCENE.cycles.use_adaptive_sampling = False
-    try:
-        SCENE.view_settings.view_transform = "Raw"
-    except Exception:
-        SCENE.view_settings.view_transform = "Standard"
-    SCENE.view_settings.look = "None"
-    SCENE.view_settings.exposure = 0.0
-    # monde noir
-    w = bpy.data.worlds.new("noir")
-    w.use_nodes = True
-    w.node_tree.nodes["Background"].inputs["Strength"].default_value = 0.0
-    SCENE.world = w
-    for ob in bpy.data.objects:
-        if ob.type == "LIGHT":
-            ob.hide_render = True
-
-    def override(kind, near=1.0, far=100.0):
-        m = bpy.data.materials.new(f"pass_{kind}")
-        m.use_nodes = True
+    for mname, m in MATS.items():
         nt = m.node_tree
         nt.nodes.clear()
-        em = nt.nodes.new("ShaderNodeEmission")
         out = nt.nodes.new("ShaderNodeOutputMaterial")
-        nt.links.new(em.outputs[0], out.inputs["Surface"])
-        if kind == "depth":
-            cd = nt.nodes.new("ShaderNodeCameraData")
-            mr = nt.nodes.new("ShaderNodeMapRange")
-            mr.inputs[1].default_value = near
-            mr.inputs[2].default_value = far
-            mr.inputs[3].default_value = 1.0
-            mr.inputs[4].default_value = 0.0
-            nt.links.new(cd.outputs["View Z Depth"], mr.inputs[0])
-            nt.links.new(mr.outputs[0], em.inputs["Color"])
-        else:
-            geo = nt.nodes.new("ShaderNodeNewGeometry")
-            vt = nt.nodes.new("ShaderNodeVectorTransform")
-            vt.vector_type = "NORMAL"
-            vt.convert_from = "WORLD"
-            vt.convert_to = "CAMERA"
-            nt.links.new(geo.outputs["Normal"], vt.inputs[0])
-            vm = nt.nodes.new("ShaderNodeVectorMath")
-            vm.operation = "MULTIPLY_ADD"
-            vm.inputs[1].default_value = (0.5, 0.5, -0.5)
-            vm.inputs[2].default_value = (0.5, 0.5, 0.5)
-            nt.links.new(vt.outputs[0], vm.inputs[0])
-            nt.links.new(vm.outputs[0], em.inputs["Color"])
-        return m
-
-    vl = SCENE.view_layers[0]
-    for name in VIEWS:
-        ratio = VIEWS[name][4]
-        SCENE.camera = bpy.data.objects["cam_" + name]
-        for ob in TREES:
-            ob.hide_render = name in ("front", "side")
-        SCENE.render.resolution_x = res
-        SCENE.render.resolution_y = int(res / ratio)
-        for kind in ("depth", "normal"):
-            vl.material_override = override(kind, *DEPTH_RANGE[name])
-            SCENE.render.filepath = os.path.join(outdir, f"{name}_{kind}.png")
-            bpy.ops.render.render(write_still=True)
-            print("PASSE", SCENE.render.filepath)
-    vl.material_override = None
+        p = nt.nodes.new("ShaderNodeBsdfPrincipled")
+        col = srgb(REF.get(mname, "808080"))
+        p.inputs["Base Color"].default_value = col
+        p.inputs["Roughness"].default_value = 0.8
+        if mname in ("ampoule", "neon"):
+            p.inputs["Emission Color"].default_value = col
+            p.inputs["Emission Strength"].default_value = 5.0
+        if mname == "verre":
+            p.inputs["Roughness"].default_value = 0.1
+        nt.links.new(p.outputs[0], out.inputs["Surface"])
+    for ob in DOORS:
+        ob.rotation_euler.z = 0.0          # toutes les portes fermées dans le jeu
+        ob.name = ob.name + "-convcol"   # Godot : collision convexe qui suit le vantail
+    tree_set = set(o.name for o in TREES)
+    for ob in SCENE.objects:
+        ob.select_set(ob.type in ("MESH", "CURVE", "LIGHT") and ob.name not in tree_set and ob.name != "soleil")
+    glb = os.path.join(outdir, "batiment.glb")
+    bpy.ops.export_scene.gltf(filepath=glb, export_format="GLB", use_selection=True, export_apply=True,
+                              export_extras=True, export_lights=True, export_cameras=False)
+    fbx = os.path.join(outdir, "batiment.fbx")
+    bpy.ops.export_scene.fbx(filepath=fbx, use_selection=True, use_mesh_modifiers=True,
+                             object_types={"MESH", "LIGHT"}, add_leaf_bones=False, use_custom_props=True)
+    print("EXPORT", glb, fbx)
 
 
 if __name__ == "__main__":
@@ -1998,7 +2218,7 @@ if __name__ == "__main__":
     if ARGS.blend:
         bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(ARGS.blend))
         print("BLEND", ARGS.blend)
-    if ARGS.passes:
-        render_passes(ARGS.res, ARGS.out)
-    elif ARGS.view != "none":
+    if ARGS.view != "none":
         render(ARGS.view, ARGS.samples, ARGS.res, ARGS.out)
+    if ARGS.export_game:
+        export_game(ARGS.export_game)
