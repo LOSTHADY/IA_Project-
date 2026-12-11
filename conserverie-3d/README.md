@@ -34,6 +34,18 @@ Toute la scène est générée par script (`bpy`) : aucune modélisation à la m
 3. **Caméras** : chaque vue en perspective est calée par moindres carrés sur 10 à 12 points repérés dans la photo (angles des halles, pignon, cuves, cheminée, souches de la pension). L'écart moyen entre la photo et le modèle est d'environ 5 px sur la vue rapprochée, 10 px sur la vue de face et 30 px sur la vue 3/4. Les photos ne sont pas parfaitement cohérentes entre elles (images générées) : la géométrie est donc un compromis entre les vues.
 4. **Itérations** : rendu, superposition avec la photo, correction ; gros plans de contrôle de chaque élément face à sa planche.
 
+## Textures peintes par IA (essai sur le hangar)
+
+Le dossier `textures_ia/` permet de remplacer les matériaux procéduraux d'une face par une image peinte par une IA :
+
+1. `python textures_ia/gabarits.py` dessine, aux cotes exactes du modèle, un gabarit orthogonal par face de la halle A
+   (façade sud, façade nord, pignon ouest, toiture) et écrit `projection.json` (rectangle en pixels et coordonnées monde).
+2. Le gabarit, une photo de référence et le prompt de `PROMPTS.md` sont donnés à ChatGPT, qui repeint la face.
+3. `python textures_ia/recaler.py facade_sud image.png` recale l'image : repérage de la face, puis chaque fenêtre et
+   porte peinte est ramenée sur l'ouverture du modèle (déformation lissée en plaque mince). Il en sort `tex_facade_sud.png`.
+4. Au rendu, chaque `tex_<face>.png` présent est projeté à plat sur sa face. Ses murs, couvre-joints, vantaux et tôles
+   gardent la géométrie du modèle. `SANS_IA=1` revient aux matériaux procéduraux.
+
 ## Utilisation
 
 ```bash

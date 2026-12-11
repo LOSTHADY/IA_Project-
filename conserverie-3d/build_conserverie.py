@@ -32,7 +32,7 @@ if "--out" not in sys.argv:
 random.seed(11)
 
 ZD = 7.5            # dessus du quai (m au-dessus de l'eau)
-EAVE, RIDGE = 7.0, 12.0      # gouttière / faîtage des halles (au-dessus du quai)
+EAVE, RIDGE = 7.0, 11.4      # gouttière / faîtage des halles (au-dessus du quai)
 Y0, Y1 = 5.1, 20.0           # façade avant / arrière des halles
 XA0, XA1 = -35.1, -7.6       # halle A
 XC0, XC1 = -7.6, 1.1         # partie effondrée
@@ -54,7 +54,7 @@ def H(x, y):
     z = 0.45 + 0.06 * max(y, 0.0) + 0.012 * min(y, 0.0)
     z -= 0.055 * min(45.0, max(0.0, x + 5)) * (1 - smooth(12, 35, y)) * (1 - smooth(44, 56, x))
     z -= smooth(-1, -25, y) * 3.2 * smooth(-28, -2, x)                 # eau plus profonde devant la moitié droite
-    z -= smooth(-8, -50, y) * 0.5 * (1 - smooth(-28, -2, x))           # haut-fond à gauche (vase et algues)
+    z -= smooth(-12, -50, y) * 0.5 * (1 - smooth(-28, -2, x))          # haut-fond à gauche (vase et algues)
     z -= smooth(-45, -90, y) * 3.0
     z += (smooth(24, 50, y) * 6 + smooth(50, 200, y) * 9) * (1 - smooth(62, 76, x))
     z -= smooth(66, 80, x) * smooth(5, 20, y) * (0.06 * y + 2.5)
@@ -62,7 +62,7 @@ def H(x, y):
     z += smooth(-42, -62, x) * smooth(-30, -8, y) * (4.5 + 0.08 * max(0.0, y + 20))
     z += smooth(44, 52, x) * (1 - smooth(60, 70, x)) * smooth(-26, -12, y) * (1 - smooth(6, 16, y)) * 4.0
     z += 0.25 * math.sin(x * 0.31 + y * 0.17) * math.sin(y * 0.23 - x * 0.11)
-    z += 0.45 * math.sin(x * 0.083 + 1.7 * math.sin(y * 0.05)) * math.sin(y * 0.07 + x * 0.031) * (1 - smooth(3, 8, z))
+    z += (0.45 - 0.22 * smooth(-4, -14, y)) * math.sin(x * 0.083 + 1.7 * math.sin(y * 0.05)) * math.sin(y * 0.07 + x * 0.031) * (1 - smooth(3, 8, z))
     return z
 
 
@@ -112,13 +112,13 @@ def mat_pile(name):
     split = t.noise(3.0, 8.0, 0.7, t.coord((14, 14, 0.4)))                   # fentes verticales
     c = t.mix(t.maprange(split, 0.62, 0.7, 0.0, 0.7), c, srgb("2a2620"))
     # mousse jaune-vert en plaques
-    mn = t.maprange(t.noise(1.6, 8.0, 0.66, t.coord((2, 2, 0.7))), 0.48, 0.6, 0.0, 1.0)
-    mzone = t.maprange(z, 6.5, 3.0, 0.15, 0.85)
+    mn = t.maprange(t.noise(1.6, 8.0, 0.66, t.coord((2, 2, 0.7))), 0.43, 0.56, 0.0, 1.0)
+    mzone = t.maprange(z, 6.8, 3.4, 0.3, 1.0)
     mcol = t.ramp(t.noise(14.0, 4.0, 0.6, t.coord()), [(0.3, srgb("5a5c1a")), (0.6, srgb("8e8c26")), (0.85, srgb("b4ae40"))])
     c = t.mix(t.math("MULTIPLY", mn, mzone), c, mcol)
     # bande détrempée et balanes
-    wet = t.maprange(z, 3.2, 1.6, 0.0, 1.0)
-    c = t.mix(t.math("MULTIPLY", wet, 0.7), c, srgb("221e18"))
+    wet = t.maprange(z, 3.8, 2.0, 0.0, 1.0)
+    c = t.mix(t.math("MULTIPLY", wet, 0.75), c, srgb("1e1a14"))
     vo = t.n("ShaderNodeTexVoronoi")
     vo.inputs["Scale"].default_value = 22.0
     t.link(t.coord(), vo.inputs["Vector"])
@@ -427,7 +427,65 @@ def mat_roof(name, galv, rust_a, rust_b, amount):
     return m
 
 
+TEX_IA = os.environ.get("TEX_IA_DIR", os.path.join(HERE, "textures_ia"))
+IA_MATS = {}          # face -> matériau projeté (rempli si textures_ia/tex_<face>.png existe)
+IA_AXES = {"facade_sud": ("x", "z"), "facade_nord": ("x", "z"), "pignon_ouest": ("y", "z"), "toiture": ("x", "y")}
+
+
+def mat_projected(face):
+    """Texture peinte par IA, projetée à plat sur sa face d'après projection.json (coordonnées monde) :
+    couleur de l'image, rugosité et léger relief tirés de sa luminance, brume atmosphérique."""
+    import json
+    path = os.path.join(TEX_IA, f"tex_{face}.png")
+    pj = os.path.join(TEX_IA, "projection.json")
+    if not (os.path.exists(path) and os.path.exists(pj)):
+        return None
+    pr = json.load(open(pj, encoding="utf-8"))[face]
+    name = f"ia_{face}"
+    m, t = new_mat(name)
+    REF[name] = "a04838"
+    g = t.n("ShaderNodeNewGeometry")
+    sp = t.sep(g.outputs["Position"])
+    comp = {"x": sp.outputs[0], "y": sp.outputs[1], "z": sp.outputs[2]}
+    au, av = IA_AXES[face]
+    u0, u1 = pr["u"]
+    v0, v1 = pr["v"]
+    cu = comp[au]
+    cv = t.math("SUBTRACT", comp[av], ZD) if av == "z" else comp[av]
+    U = t.math("DIVIDE", t.math("SUBTRACT", cu, u0), u1 - u0)
+    V = t.math("DIVIDE", t.math("SUBTRACT", cv, v0), v1 - v0)
+    uv = t.n("ShaderNodeCombineXYZ")
+    t.link(U, uv.inputs[0])
+    t.link(V, uv.inputs[1])
+    img = t.n("ShaderNodeTexImage")
+    img.image = bpy.data.images.load(path, check_existing=True)
+    img.extension = "EXTEND"
+    img.interpolation = "Cubic"
+    t.link(uv.outputs[0], img.inputs["Vector"])
+    col = t.o(img, "Color")
+    bw = t.n("ShaderNodeRGBToBW")
+    t.link(col, bw.inputs[0])
+    lum = bw.outputs[0]
+    c = haze(t, col)
+    rough = t.maprange(lum, 0.0, 1.0, 0.93, 0.78)
+    fine = t.noise(30.0, 6.0, 0.7, t.coord((4, 4, 0.5)))
+    h = t.math("ADD", t.math("MULTIPLY", lum, 0.8), t.math("MULTIPLY", fine, 0.15))
+    metal = 0.0
+    if face == "toiture":
+        metal = t.maprange(lum, 0.35, 0.7, 0.0, 0.35)
+    t.out(t.o(t.bsdf(c, rough, metal, normal=t.bump(h, 0.35, 0.004), spec=0.3)))
+    return name
+
+
 def build_site_materials():
+    IA_MATS.clear()
+    if os.environ.get("SANS_IA") != "1":
+        for face in IA_AXES:
+            n = mat_projected(face)
+            if n:
+                IA_MATS[face] = n
+        if IA_MATS:
+            print("TEXTURES IA projetées :", ", ".join(IA_MATS))
     mat_red_boards("rouge")
     mat_painted("blanc_bardage", "d6d3c8", base="8a847a", dark="4a453c", light="aaa496", fade="e8e4da", peel=0.41,
                 scale=3.0, grime_s=0.6, stains=0.5)
@@ -521,9 +579,13 @@ def plank_door(wall, u0, u1, z0, z1, mat="bois_gris", ajar=0.0):
 
 def gable_hall(x0, x1, y0, y1, z0, eave, ridge, mat_wall, front_open, roof_mats, gable_w=None, gable_e=None,
                missing=0.03, back_open=(), int_off=0.3):
-    """Halle à toit à deux pans (faîtage le long de x) : façades en bardage, ouvertures, toiture en tôle."""
+    """Halle à toit à deux pans (faîtage le long de x) : façades en bardage, ouvertures, toiture en tôle.
+    mat_wall : un matériau, ou un dict {"front", "back", "gw", "ge"} (textures peintes projetées par face)."""
+    def mw(k):
+        return mat_wall.get(k, "rouge") if isinstance(mat_wall, dict) else mat_wall
+    painted = isinstance(mat_wall, dict)
     wf = Wall((0, y0, z0), "x")
-    board_batten(wf, x0, x1, 0.0, eave, mat_wall, [o[:4] for o in front_open])
+    board_batten(wf, x0, x1, 0.0, eave, mw("front"), [o[:4] for o in front_open])
     for o in front_open:
         kind = o[4]
         if kind == "win":
@@ -531,18 +593,18 @@ def gable_hall(x0, x1, y0, y1, z0, eave, ridge, mat_wall, front_open, roof_mats,
         elif kind == "board":
             win_grid(wf, *o[:4], boarded=True)
         elif kind == "door":
-            plank_door(wf, *o[:4])
+            plank_door(wf, *o[:4], mat=mw("front") if painted else "bois_gris")
     wb = Wall((0, y1, z0), "x", inward=-1)
-    board_batten(wb, x0, x1, 0.0, eave, mat_wall, [o[:4] for o in back_open])
+    board_batten(wb, x0, x1, 0.0, eave, mw("back"), [o[:4] for o in back_open])
     for o in back_open:
         win_grid(wb, *o[:4], broken=0.5)
     ym = (y0 + y1) / 2
-    for xg, inward, spec in ((x0, -1, gable_w), (x1, 1, gable_e)):
+    for xg, inward, spec, gk in ((x0, -1, gable_w, "gw"), (x1, 1, gable_e, "ge")):
         if spec == "skip":
             continue
         wg = Wall((xg, 0, z0), "y", inward=inward)
         ops = spec or []
-        board_batten(wg, y0, y1, 0.0, eave, mat_wall, [o[:4] for o in ops if o[3] <= eave])
+        board_batten(wg, y0, y1, 0.0, eave, mw(gk), [o[:4] for o in ops if o[3] <= eave])
         for o in ops:
             if o[4] == "win":
                 win_grid(wg, *o[:4], nx=2, ny=2)
@@ -552,7 +614,7 @@ def gable_hall(x0, x1, y0, y1, z0, eave, ridge, mat_wall, front_open, roof_mats,
         while z < ridge - 0.05:
             half = (y1 - y0) / 2 * (1 - (z - eave) / (ridge - eave))
             for a, b in _subtract(ym - half, ym + half, [(o[0], o[1]) for o in ops if o[2] < z + 0.2 < o[3]]):
-                B.aabb(mat_wall, xg - 0.03 if inward < 0 else xg, xg if inward < 0 else xg + 0.03, a, b, z0 + z,
+                B.aabb(mw(gk), xg - 0.03 if inward < 0 else xg, xg if inward < 0 else xg + 0.03, a, b, z0 + z,
                        z0 + z + 0.25)
             z += 0.25
             k += 1
@@ -579,7 +641,7 @@ def gable_hall(x0, x1, y0, y1, z0, eave, ridge, mat_wall, front_open, roof_mats,
 COLS_BOX = []
 
 
-def roof_sheets(p00, p10, p01, p11, mats, missing=0.03, sheet_w=0.85, sheet_l=3.6):
+def roof_sheets(p00, p10, p01, p11, mats, missing=0.03, sheet_w=0.85, sheet_l=9.0):
     p00, p10, p01, p11 = map(Vector, (p00, p10, p01, p11))
     Lu = (p10 - p00).length
     Lv = (p01 - p00).length
@@ -899,9 +961,13 @@ def build_halls():
           (xm(749), xm(775), *up, "win", 2, 3)]
     gable_w = [(10.5, 14.5, 0.02, 4.8, "barn"), (12.1, 13.1, 9.0, 10.0, "win")]
     back = [(XA0 + 3 + k * 4.2, XA0 + 4.4 + k * 4.2, 5.0, 6.4) for k in range(6)]
-    gable_hall(XA0, XA1, Y0, Y1, zb, EAVE, RIDGE, "rouge", fa, ["toit_rouille", "toit_mixte"],
-               gable_w=gable_w, gable_e="skip", missing=0.03, back_open=back, int_off=10.0)
-    barn_doors(XA0, zb)
+    mats_a = {k: IA_MATS.get(f, "rouge") for k, f in (("front", "facade_sud"), ("back", "facade_nord"), ("gw", "pignon_ouest"))}
+    if not any(f in IA_MATS for f in ("facade_sud", "facade_nord", "pignon_ouest")):
+        mats_a = "rouge"
+    roof_a = [IA_MATS["toiture"]] if "toiture" in IA_MATS else ["toit_rouille", "toit_mixte"]
+    gable_hall(XA0, XA1, Y0, Y1, zb, EAVE, RIDGE, mats_a, fa, roof_a,
+               gable_w=gable_w, gable_e="skip", missing=0.03 if "toiture" not in IA_MATS else 0.0, back_open=back, int_off=10.0)
+    barn_doors(XA0, zb, IA_MATS.get("pignon_ouest", "rouge"))
     # intérieur visible par la grande porte : poteaux, fermes, établis et débris
     for xx in (XA0 + 3.2, XA0 + 6.6, XA0 + 9.6):
         for yy in (Y0 + 4.9, Y0 + 9.9):
@@ -977,19 +1043,19 @@ def build_halls():
                 (sx0 - 0.4, (sy0 + sy1) / 2, zb + 11.0), ["toit_rouille"], 0.05)
 
 
-def barn_doors(xg, zb):
+def barn_doors(xg, zb, mat="rouge"):
     """Grandes portes coulissantes du pignon ouest (ouvertes), rail et linteau."""
     wg = Wall((xg, 0, zb), "y", inward=-1)
     for (a, b) in ((6.6, 10.4), (14.6, 18.4)):
         pu = a
         while pu < b - 0.01:
             pw = min(0.3, b - pu)
-            wg.box("rouge", pu + pw / 2, -0.12, 2.45, pw - 0.01, 0.04, 4.9)
+            wg.box(mat, pu + pw / 2, -0.12, 2.45, pw - 0.01, 0.04, 4.9)
             pu += pw
         for zz in (0.4, 2.45, 4.5):
-            wg.box("rouge", (a + b) / 2, -0.16, zz, b - a - 0.05, 0.04, 0.16)
+            wg.box(mat, (a + b) / 2, -0.16, zz, b - a - 0.05, 0.04, 0.16)
         L = math.hypot(b - a - 0.3, 4.0)
-        wg.box("rouge", (a + b) / 2, -0.17, 2.45, L, 0.04, 0.15, roll=math.atan2(4.0, b - a - 0.3) * (1 if a < 12 else -1))
+        wg.box(mat, (a + b) / 2, -0.17, 2.45, L, 0.04, 0.15, roll=math.atan2(4.0, b - a - 0.3) * (1 if a < 12 else -1))
     wg.box("pieu", 12.5, -0.2, 5.0, 12.5, 0.1, 0.12)                 # rail
     wg.box("bois_gris", 12.5, -0.06, 4.9, 4.4, 0.12, 0.22)           # linteau
 
@@ -1583,7 +1649,7 @@ VUES = {
     "vue_3_4": ((-137.73, -131.33, 33.67), (-72.35, -56.73, 20.93), 80.4, None, 1672 / 941, 0.25),
     "dessus": ((4.5, -95.0, 270.0), (4.5, 11.0, 0.0), 50.0, 122.0, 1672 / 941, 0.0),
     "face": ((-22.1, -325.7, 30.1), (-13.21, -226.29, 23.87), 100.0, None, 1774 / 887, 0.41),
-    "face_rapprochee": ((-49.83, -352.42, 60.47), (-37.47, -254.14, 46.72), 136.4, None, 1672 / 941, 1.07),
+    "face_rapprochee": ((-49.61, -391.7, 65.84), (-38.53, -293.27, 52.11), 150.8, None, 1672 / 941, 0.97),
 }
 
 
