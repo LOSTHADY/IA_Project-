@@ -462,7 +462,12 @@ def mat_projected(face):
     img.extension = "EXTEND"
     img.interpolation = "Cubic"
     t.link(uv.outputs[0], img.inputs["Vector"])
-    col = t.o(img, "Color")
+    hsv = t.n("ShaderNodeHueSaturation")                 # l'image est une « photo » : on la ramène à un albédo
+    hsv.inputs["Saturation"].default_value = float(os.environ.get("IA_SAT", "1.0"))
+    val = os.environ.get("IA_VAL_TOIT", "0.27") if face == "toiture" else os.environ.get("IA_VAL", "0.36")
+    hsv.inputs["Value"].default_value = float(val)                # calé sur les couleurs de la photo 3/4
+    t.link(t.o(img, "Color"), hsv.inputs["Color"])
+    col = hsv.outputs[0]
     bw = t.n("ShaderNodeRGBToBW")
     t.link(col, bw.inputs[0])
     lum = bw.outputs[0]
