@@ -449,45 +449,57 @@ TEX_IA = os.environ.get("TEX_IA_DIR", os.path.join(HERE, "textures_ia"))
 IA_MATS = {}          # face -> matériau projeté (rempli si textures_ia/tex_<face>.png existe)
 IA_AXES = {"facade_sud": ("x", "z"), "facade_nord": ("x", "z"), "pignon_ouest": ("y", "z"), "toiture": ("x", "y"),
            "b_facade_sud": ("x", "z"), "b_facade_nord": ("x", "z"), "b_toiture": ("x", "y"),
-           "r_pignon_sud": ("x", "z"), "r_facade_est": ("y", "z"), "r_toiture": ("x", "y")}
+           "r_pignon_sud": ("x", "z"), "r_facade_est": ("y", "z"), "r_toiture": ("x", "y"),
+           "p_facade_sud": ("x", "z"), "p_facade_nord": ("x", "z"), "p_pignon_ouest": ("y", "z"), "p_pignon_est": ("y", "z"),
+           "p_toiture": ("x", "y"), "int_sol": ("x", "y")}
+IA_INTERIEUR = {"facade_sud": ("int_mur_sud", "y", 1), "facade_nord": ("int_mur_nord", "y", -1),
+                "pignon_ouest": ("int_pignon_ouest", "x", 1), "toiture": ("int_sous_toiture", "z", -1)}
+TANK_X, TANK_Y, TANK_Z0, TANK_H = (16.1, 20.9, 25.3), 2.2, ZD + 0.8, 4.2
+_PJ = {}
 
 
-def mat_projected(face):
-    """Texture peinte par IA, projetée à plat sur sa face d'après projection.json (coordonnées monde) :
-    couleur de l'image, rugosité et léger relief tirés de sa luminance, brume atmosphérique."""
+def _proj(face):
     import json
+    if not _PJ:
+        pj = os.path.join(TEX_IA, "projection.json")
+        if os.path.exists(pj):
+            _PJ.update(json.load(open(pj, encoding="utf-8")))
+    return _PJ.get(face)
+
+
+def ia_color(t, face, U, V, repeat=False):
+    """Échantillonne la texture peinte d'une face aux coordonnées (U, V) et la ramène à un albédo."""
     path = os.path.join(TEX_IA, f"tex_{face}.png")
-    pj = os.path.join(TEX_IA, "projection.json")
-    if not (os.path.exists(path) and os.path.exists(pj)):
+    if not os.path.exists(path):
         return None
-    pr = json.load(open(pj, encoding="utf-8"))[face]
-    name = f"ia_{face}"
-    m, t = new_mat(name)
-    REF[name] = "a04838"
-    g = t.n("ShaderNodeNewGeometry")
-    sp = t.sep(g.outputs["Position"])
-    comp = {"x": sp.outputs[0], "y": sp.outputs[1], "z": sp.outputs[2]}
-    au, av = IA_AXES[face]
-    u0, u1 = pr["u"]
-    v0, v1 = pr["v"]
-    cu = comp[au]
-    cv = t.math("SUBTRACT", comp[av], ZD) if av == "z" else comp[av]
-    U = t.math("DIVIDE", t.math("SUBTRACT", cu, u0), u1 - u0)
-    V = t.math("DIVIDE", t.math("SUBTRACT", cv, v0), v1 - v0)
     uv = t.n("ShaderNodeCombineXYZ")
     t.link(U, uv.inputs[0])
     t.link(V, uv.inputs[1])
     img = t.n("ShaderNodeTexImage")
     img.image = bpy.data.images.load(path, check_existing=True)
-    img.extension = "EXTEND"
+    img.extension = "REPEAT" if repeat else "EXTEND"
     img.interpolation = "Cubic"
     t.link(uv.outputs[0], img.inputs["Vector"])
     hsv = t.n("ShaderNodeHueSaturation")                 # l'image est une « photo » : on la ramène à un albédo
     hsv.inputs["Saturation"].default_value = float(os.environ.get("IA_SAT", "1.0"))
-    val = os.environ.get("IA_VAL_TOIT", "0.27") if face.endswith("toiture") else os.environ.get("IA_VAL", "0.36")
+    val = os.environ.get("IA_VAL_TOIT", "0.27") if face.endswith("toiture") or face.startswith("cuve") \
+        else os.environ.get("IA_VAL", "0.36")
     hsv.inputs["Value"].default_value = float(val)                # calé sur les couleurs de la photo 3/4
     t.link(t.o(img, "Color"), hsv.inputs["Color"])
-    col = hsv.outputs[0]
+    return hsv.outputs[0]
+
+
+def planar_uv(t, face, comp):
+    pr = _proj(face)
+    au, av = IA_AXES[face]
+    ref = {"quai": ZD, "pension": ZD + 3.5}.get(pr.get("ref_v", "abs"), 0.0)
+    cv = t.math("SUBTRACT", comp[av], ref) if av == "z" else comp[av]
+    U = t.math("DIVIDE", t.math("SUBTRACT", comp[au], pr["u"][0]), pr["u"][1] - pr["u"][0])
+    V = t.math("DIVIDE", t.math("SUBTRACT", cv, pr["v"][0]), pr["v"][1] - pr["v"][0])
+    return U, V
+
+
+def finish_ia(t, col, metal=0.0):
     bw = t.n("ShaderNodeRGBToBW")
     t.link(col, bw.inputs[0])
     lum = bw.outputs[0]
@@ -495,18 +507,87 @@ def mat_projected(face):
     rough = t.maprange(lum, 0.0, 1.0, 0.93, 0.78)
     fine = t.noise(30.0, 6.0, 0.7, t.coord((4, 4, 0.5)))
     h = t.math("ADD", t.math("MULTIPLY", lum, 0.8), t.math("MULTIPLY", fine, 0.15))
-    metal = 0.0
-    if face.endswith("toiture"):
-        metal = t.maprange(lum, 0.35, 0.7, 0.0, 0.35)
     t.out(t.o(t.bsdf(c, rough, metal, normal=t.bump(h, 0.35, 0.004), spec=0.3)))
+
+
+def mat_projected(face):
+    """Texture peinte par IA, projetée à plat sur sa face d'après projection.json (coordonnées monde) ; si la face
+    intérieure a aussi sa texture, chaque côté du mur prend la sienne selon l'orientation de la surface."""
+    if _proj(face) is None or not os.path.exists(os.path.join(TEX_IA, f"tex_{face}.png")):
+        return None
+    name = f"ia_{face}"
+    m, t = new_mat(name)
+    REF[name] = "a04838"
+    g = t.n("ShaderNodeNewGeometry")
+    sp = t.sep(g.outputs["Position"])
+    comp = {"x": sp.outputs[0], "y": sp.outputs[1], "z": sp.outputs[2]}
+    col = ia_color(t, face, *planar_uv(t, face, comp))
+    inner = IA_INTERIEUR.get(face)
+    if inner and _proj(inner[0]) and os.path.exists(os.path.join(TEX_IA, f"tex_{inner[0]}.png")):
+        IA_AXES.setdefault(inner[0], IA_AXES[face])
+        col_in = ia_color(t, inner[0], *planar_uv(t, inner[0], comp))
+        nrm = t.sep(g.outputs["Normal"])
+        k = {"x": 0, "y": 1, "z": 2}[inner[1]]
+        side = t.math("GREATER_THAN", t.math("MULTIPLY", nrm.outputs[k], float(inner[2])), 0.3)
+        col = t.mix(side, col, col_in)
+    finish_ia(t, col, t.maprange(t.sep(g.outputs["Normal"]).outputs[2], 0.3, 0.9, 0.0, 0.3) if face.endswith("toiture") else 0.0)
+    return name
+
+
+def mat_projected_tank():
+    """Cuves : corps déroulé en coordonnées cylindriques autour du centre de chaque cuve, toit conique vu de dessus."""
+    if not os.path.exists(os.path.join(TEX_IA, "tex_cuve_corps.png")):
+        return None
+    m, t = new_mat("ia_cuve")
+    REF["ia_cuve"] = "a8a49c"
+    g = t.n("ShaderNodeNewGeometry")
+    sp = t.sep(g.outputs["Position"])
+    x, y, z = sp.outputs[0], sp.outputs[1], sp.outputs[2]
+    a, b, c_ = TANK_X
+    cx = t.math("ADD", a, t.math("ADD", t.math("MULTIPLY", t.math("GREATER_THAN", x, (a + b) / 2), b - a),
+                                     t.math("MULTIPLY", t.math("GREATER_THAN", x, (b + c_) / 2), c_ - b)))
+    dx = t.math("SUBTRACT", x, cx)
+    dy = t.math("SUBTRACT", y, TANK_Y)
+    ang = t.math("ARCTAN2", dy, dx)
+    U = t.math("DIVIDE", t.math("ADD", ang, math.pi), 2 * math.pi)
+    V = t.math("DIVIDE", t.math("SUBTRACT", z, TANK_Z0), TANK_H)
+    col = ia_color(t, "cuve_corps", U, V, repeat=True)
+    if os.path.exists(os.path.join(TEX_IA, "tex_cuve_toit.png")):
+        Ur = t.math("DIVIDE", t.math("ADD", dx, 2.15), 4.3)
+        Vr = t.math("DIVIDE", t.math("ADD", dy, 2.15), 4.3)
+        col_r = ia_color(t, "cuve_toit", Ur, Vr)
+        col = t.mix(t.math("GREATER_THAN", z, TANK_Z0 + TANK_H + 0.04), col, col_r)
+    finish_ia(t, col, 0.15)
+    return "ia_cuve"
+
+
+def mat_projected_repeat(face, name, su, sv, axes=("x", "y"), v_off=0.0, mix_xy=False):
+    """Texture répétable (plancher, pieux) projetée en coordonnées monde."""
+    if not os.path.exists(os.path.join(TEX_IA, f"tex_{face}.png")):
+        return None
+    m, t = new_mat(name)
+    REF[name] = "8a8478"
+    g = t.n("ShaderNodeNewGeometry")
+    sp = t.sep(g.outputs["Position"])
+    comp = {"x": sp.outputs[0], "y": sp.outputs[1], "z": sp.outputs[2]}
+    cu = t.math("ADD", comp["x"], comp["y"]) if mix_xy else comp[axes[0]]
+    U = t.math("DIVIDE", cu, su)
+    V = t.math("DIVIDE", t.math("SUBTRACT", comp[axes[1]], v_off), sv)
+    col = ia_color(t, face, U, V, repeat=True)
+    finish_ia(t, col)
     return name
 
 
 def build_site_materials():
     IA_MATS.clear()
     if os.environ.get("SANS_IA") != "1":
-        for face in IA_AXES:
+        for face in list(IA_AXES):
             n = mat_projected(face)
+            if n:
+                IA_MATS[face] = n
+        for face, n in (("cuve", mat_projected_tank()),
+                        ("pieux", mat_projected_repeat("pieux", "ia_pieux", 2.6, 9.5, ("x", "z"), -2.0, mix_xy=True)),
+                        ("plancher_quai", mat_projected_repeat("plancher_quai", "ia_plancher", 6.0, 4.0, ("x", "y")))):
             if n:
                 IA_MATS[face] = n
         if IA_MATS:
@@ -649,8 +730,9 @@ def gable_hall(x0, x1, y0, y1, z0, eave, ridge, mat_wall, front_open, roof_mats,
             if o[2] >= eave:
                 win_grid(wg, *o[:4], nx=2, ny=2)
     # volume intérieur sombre
-    B.aabb("interieur", x0 + int_off, int_x1 if int_x1 is not None else x1 - 0.3, y0 + 0.3, y1 - 0.3, z0 + 0.05,
-           z0 + eave - 0.1)
+    xi1 = int_x1 if int_x1 is not None else x1 - 0.3
+    if x0 + int_off < xi1:
+        B.aabb("interieur", x0 + int_off, xi1, y0 + 0.3, y1 - 0.3, z0 + 0.05, z0 + eave - 0.1)
     xr1 = roof_x1 if roof_x1 is not None else x1 + 0.5
     # toiture : débord de 0,5 m, feuilles de tôle, quelques manques
     ov = 0.5
@@ -718,14 +800,14 @@ def pile(x, y, ztop, r=0.18, extras=True):
     lean = Matrix.Rotation(random.gauss(0, 0.02), 3, "X") @ Matrix.Rotation(random.gauss(0, 0.02), 3, "Y")
     rot = lean @ Matrix.Rotation(random.gauss(0, 0.06), 3, "Z")
     cx, cy = x + random.gauss(0, 0.04), y + random.gauss(0, 0.04)
-    B.box("pieu", (cx, cy, (zb + ztop) / 2), (s, s * random.uniform(0.9, 1.1), ztop - zb), rot)
+    B.box("pieu_v", (cx, cy, (zb + ztop) / 2), (s, s * random.uniform(0.9, 1.1), ztop - zb), rot)
     PILES.append((cx, cy, zb + 0.6, s))
     if not extras:
         return
     if rr < 0.22:                                   # pieu doublé, boulonné
         sx = random.choice([-1, 1]) * (s / 2 + 0.11)
         top2 = ztop - random.uniform(0.0, 3.0)
-        B.box("pieu", (cx + sx, cy, (zb + top2) / 2), (0.2, 0.24, top2 - zb), lean)
+        B.box("pieu_v", (cx + sx, cy, (zb + top2) / 2), (0.2, 0.24, top2 - zb), lean)
         PILES.append((cx + sx, cy, zb + 0.6, 0.22))
         for zz in (zb + 1.5, (zb + top2) / 2, top2 - 0.4):
             bolt((cx + sx / 2, cy - 0.14, zz), "Y", 0.03)
@@ -912,7 +994,7 @@ def build_pier():
                       (w - 0.012, y1 - y0, 0.08), Matrix.Rotation(random.gauss(0, 0.003), 3, "Z"))
         x += w
     # plancher sous les halles, crevé sous l'effondrement (on voit la vase en dessous, vue de dessus)
-    B.aabb("bois_quai", XA0, COLLAPSE_X0 + 0.8, Y0, Y1, ZD - 0.12, ZD)
+    B.aabb(IA_MATS.get("int_sol", "bois_quai"), XA0, COLLAPSE_X0 + 0.8, Y0, Y1, ZD - 0.12, ZD)
     B.aabb("bois_quai", XB0 - 0.3, XR1, Y0, Y1, ZD - 0.12, ZD)
     B.aabb("bois_quai", COLLAPSE_X0 + 0.8, XB0 - 0.3, Y0, Y0 + 3.6, ZD - 0.12, ZD)
     B.aabb("bois_quai", COLLAPSE_X0 + 0.8, XB0 - 0.3, Y1 - 1.2, Y1, ZD - 0.12, ZD)
@@ -1092,7 +1174,8 @@ def build_halls():
         mats_a = "rouge"
     roof_a = [IA_MATS["toiture"]] if "toiture" in IA_MATS else ["toit_rouille", "toit_mixte"]
     gable_hall(XA0, XA1, Y0, Y1, zb, EAVE, RIDGE, mats_a, fa, roof_a,
-               gable_w=gable_w, gable_e="skip", missing=0.03 if "toiture" not in IA_MATS else 0.0, back_open=back, int_off=10.0,
+               gable_w=gable_w, gable_e="skip", missing=0.03 if "toiture" not in IA_MATS else 0.0, back_open=back,
+               int_off=99.0 if os.path.exists(os.path.join(TEX_IA, "tex_int_mur_sud.png")) else 10.0,
                roof_x1=COLLAPSE_X0, int_x1=COLLAPSE_X0 - 0.6)
     ROOF_A_MATS[:] = roof_a
     barn_doors(XA0, zb, IA_MATS.get("pignon_ouest", "rouge"))
@@ -1577,30 +1660,32 @@ def build_boarding_house():
                 doors.append((uc - 0.48, uc + 0.48, z0 + 0.02, z0 + 2.12))
             else:
                 wins.append((uc - 0.52, uc + 0.52, z0 + 0.85, z0 + 2.3))
-    plank_wall(wf, x0, x1, 0.0, eave, "blanc_bardage", wins + doors, plank=0.16, horizontal=True, jitter=0.005)
+    m_ps, m_pn = IA_MATS.get("p_facade_sud", "blanc_bardage"), IA_MATS.get("p_facade_nord", "blanc_bardage")
+    plank_wall(wf, x0, x1, 0.0, eave, m_ps, wins + doors, plank=0.16, horizontal=True, jitter=0.005)
     for o in wins:
         win_grid(wf, *o, nx=3, ny=4, frame="cadre_blanc", broken=0.3)
     for o in doors:
         u0, u1, z0, z1 = o
-        plank_door(wf, u0, u1, z0, z1, mat="vert_porte")
+        plank_door(wf, u0, u1, z0, z1, mat=m_ps if m_ps != "blanc_bardage" else "vert_porte")
         win_grid(wf, u0 + 0.14, u1 - 0.14, z1 - 0.95, z1 - 0.2, nx=2, ny=2, frame="vert_porte", broken=0.25)
     for xg, inward in ((x0, -1), (x1, 1)):
+        m_pg = IA_MATS.get("p_pignon_ouest" if inward < 0 else "p_pignon_est", "blanc_bardage")
         wg = Wall((xg, 0, zb), "y", inward=inward)
         ow = [(y0 + 1.3, y0 + 2.3, 0.85, 2.3), (y1 - 2.3, y1 - 1.3, 0.85, 2.3), (y0 + 1.3, y0 + 2.3, st + 0.85, st + 2.3),
               (y1 - 2.3, y1 - 1.3, st + 0.85, st + 2.3)]
-        plank_wall(wg, y0, y1, 0.0, eave, "blanc_bardage", ow, plank=0.16, horizontal=True)
+        plank_wall(wg, y0, y1, 0.0, eave, m_pg, ow, plank=0.16, horizontal=True)
         for o in ow:
             win_grid(wg, *o, nx=3, ny=4, frame="cadre_blanc", broken=0.4)
         ym = (y0 + y1) / 2
         z = eave
         while z < ridge - 0.05:
             half = (y1 - y0) / 2 * (1 - (z - eave) / (ridge - eave))
-            B.aabb("blanc_bardage", xg - 0.03 if inward < 0 else xg, xg if inward < 0 else xg + 0.03, ym - half, ym + half,
+            B.aabb(m_pg, xg - 0.03 if inward < 0 else xg, xg if inward < 0 else xg + 0.03, ym - half, ym + half,
                    zb + z, zb + z + 0.16)
             z += 0.16
     wb = Wall((0, y1, zb), "x", inward=-1)
     ob = [(x0 + (k + 0.5) * bw - 0.5, x0 + (k + 0.5) * bw + 0.5, lv * st + 0.85, lv * st + 2.3) for k in (1, 3, 5, 7) for lv in (0, 1)]
-    plank_wall(wb, x0, x1, 0.0, eave, "blanc_bardage", ob, plank=0.16, horizontal=True)
+    plank_wall(wb, x0, x1, 0.0, eave, m_pn, ob, plank=0.16, horizontal=True)
     for o in ob:
         win_grid(wb, *o, nx=3, ny=4, frame="cadre_blanc", broken=0.4)
     B.aabb("interieur", x0 + 0.3, x1 - 0.3, y0 + 0.3, y1 - 0.3, zb + 0.05, zb + eave - 0.1)
@@ -1628,7 +1713,8 @@ def build_boarding_house():
                               (x1 + ov, ym, zb + ridge)),
                              ((x1 + ov, y1 + ov, zb + eave - 0.2), (x0 - ov, y1 + ov, zb + eave - 0.2), (x1 + ov, ym, zb + ridge),
                               (x0 - ov, ym, zb + ridge))):
-        roof_sheets(pa, pb, pc, pd, ["toit_mixte", "toit_rouille"], 0.015)
+        roof_sheets(pa, pb, pc, pd, [IA_MATS["p_toiture"]] if "p_toiture" in IA_MATS else ["toit_mixte", "toit_rouille"],
+                    0.0 if "p_toiture" in IA_MATS else 0.015)
     for x in P_CHEMINEES:
         B.aabb("brique_souche", x - 0.32, x + 0.32, ym - 0.38, ym + 0.38, zb + ridge - 0.6, zb + ridge + 1.15)
         B.aabb("brique_souche", x - 0.4, x + 0.4, ym - 0.46, ym + 0.46, zb + ridge + 1.05, zb + ridge + 1.22)
@@ -1916,6 +2002,12 @@ def build():
         "cuve": (["tole"], 1.2, 0.25, 0.3), "brique": (["brique"], 2.0, 0.2, 0.3),
     })
     apply_textures(os.path.join(ASSET_DIR, "textures"))
+    # textures IA répétables ou cylindriques : elles remplacent les matériaux procéduraux correspondants
+    MATS["pieu_v"] = MATS.get("ia_pieux", MATS["pieu"])
+    if "plancher_quai" in IA_MATS:
+        MATS["bois_quai"] = MATS["ia_plancher"]
+    if "cuve" in IA_MATS:
+        MATS["cuve"] = MATS["ia_cuve"]
     build_terrain()
     build_pier()
     build_walkways()
