@@ -174,12 +174,51 @@ def main(face, src):
     ia = cv2.imread(src)
     if ia is None:
         sys.exit(f"image illisible : {src}")
-    # 1. boîtes englobantes
+    # 1. boîtes englobantes ; BOITE="x0,y0,x1,y1" donne la face dans l'image IA quand l'IA a ajouté un toit,
+    #    un plancher ou des chevrons autour. EGOUT="y" (pignons) : hauteur de l'égout dans l'image IA,
+    #    recalée sur celle du gabarit par un étirement vertical en deux morceaux.
     gx0, gy0, gx1, gy1 = face_bbox(gab, 250)
-    ix0, iy0, ix1, iy1 = face_bbox(ia, 238)
-    sx, sy = (gx1 - gx0) / max(1, ix1 - ix0), (gy1 - gy0) / max(1, iy1 - iy0)
-    A = np.array([[sx, 0, gx0 - ix0 * sx], [0, sy, gy0 - iy0 * sy]], np.float32)
-    warped = cv2.warpAffine(ia, A, (W, H), flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
+    if os.environ.get("BOITE"):
+        ix0, iy0, ix1, iy1 = [float(v) for v in os.environ["BOITE"].split(",")]
+    else:
+        ix0, iy0, ix1, iy1 = face_bbox(ia, 238)
+    gy = [gy0, gy1]
+    iy = [iy0, iy1]
+    if os.environ.get("EGOUT"):
+        gg = cv2.cvtColor(gab, cv2.COLOR_BGR2GRAY)[:, int(gx0):int(gx1)] < 250
+        width = gg.sum(1)
+        ge = int(np.argmax(width >= 0.97 * (gx1 - gx0)))
+        gy = [gy0, ge, gy1]
+        iy = [iy0, float(os.environ["EGOUT"]), iy1]
+        print(f"égout : gabarit {ge} px, image IA {iy[1]:.0f} px")
+    if os.environ.get("COUPES_Y"):                    # autres hauteurs à faire correspondre (plancher d'étage…)
+        for c in os.environ["COUPES_Y"].split(";"):
+            a, b = [float(v) for v in c.split(":")]
+            gy.append(a)
+            iy.append(b)
+        order = np.argsort(gy)
+        gy, iy = [gy[k] for k in order], [iy[k] for k in order]
+    sx = (ix1 - ix0) / max(1, gx1 - gx0)
+    xs = (np.arange(W, dtype=np.float32) - gx0) * sx + ix0
+    if os.environ.get("PAIRES_X"):                    # bords d'ouvertures : gabarit px -> image IA px
+        gxp, ixp = [gx0, gx1], [ix0, ix1]
+        for c in os.environ["PAIRES_X"].split(";"):
+            a, b = [float(v) for v in c.split(":")]
+            gxp.append(a)
+            ixp.append(b)
+        order = np.argsort(gxp)
+        gxp, ixp = [gxp[k] for k in order], [ixp[k] for k in order]
+        inside = (np.arange(W) >= gx0) & (np.arange(W) <= gx1)
+        xs[inside] = np.interp(np.arange(W)[inside], gxp, ixp)
+    ys = np.interp(np.arange(H, dtype=np.float32), gy, iy,
+                   left=None, right=None).astype(np.float32)
+    lo = np.arange(H) < gy[0]
+    hi = np.arange(H) > gy[-1]
+    ys[lo] = iy[0] + (np.arange(H)[lo] - gy[0]) * (iy[1] - iy[0]) / max(1, gy[1] - gy[0])
+    ys[hi] = iy[-1] + (np.arange(H)[hi] - gy[-1]) * (iy[-1] - iy[-2]) / max(1, gy[-1] - gy[-2])
+    mx, my = np.meshgrid(xs, ys)
+    warped = cv2.remap(ia, mx.astype(np.float32), my.astype(np.float32), cv2.INTER_CUBIC,
+                       borderMode=cv2.BORDER_CONSTANT, borderValue=(255, 255, 255))
     # 2. ouvertures : chaque fenêtre ou porte peinte est retrouvée (forme qui tranche sur la couleur du mur),
     #    puis découpée et recollée exactement sur l'ouverture du modèle ; le trou est rebouché avec le mur voisin.
     gx0, gy0, gx1, gy1 = [int(v) for v in (gx0, gy0, gx1, gy1)]

@@ -34,17 +34,32 @@ Toute la scène est générée par script (`bpy`) : aucune modélisation à la m
 3. **Caméras** : chaque vue en perspective est calée par moindres carrés sur 10 à 12 points repérés dans la photo (angles des halles, pignon, cuves, cheminée, souches de la pension). L'écart moyen entre la photo et le modèle est d'environ 5 px sur la vue rapprochée, 10 px sur la vue de face et 30 px sur la vue 3/4. Les photos ne sont pas parfaitement cohérentes entre elles (images générées) : la géométrie est donc un compromis entre les vues.
 4. **Itérations** : rendu, superposition avec la photo, correction ; gros plans de contrôle de chaque élément face à sa planche.
 
-## Textures peintes par IA (essai sur le hangar)
+## Textures peintes par IA
 
-Le dossier `textures_ia/` permet de remplacer les matériaux procéduraux d'une face par une image peinte par une IA :
+Toutes les surfaces visibles sont peintes par ChatGPT à partir de gabarits aux cotes du modèle :
+halles A et B, bâtiment de la cheminée, pension, cuves, pieux, plancher du quai et intérieur de la halle A
+(murs, pignon, plancher, dessous du toit). Le dossier `textures_ia/` contient la chaîne complète :
 
-1. `python textures_ia/gabarits.py` dessine, aux cotes exactes du modèle, un gabarit orthogonal par face de la halle A
-   (façade sud, façade nord, pignon ouest, toiture) et écrit `projection.json` (rectangle en pixels et coordonnées monde).
-2. Le gabarit, une photo de référence et le prompt de `PROMPTS.md` sont donnés à ChatGPT, qui repeint la face.
-3. `python textures_ia/recaler.py facade_sud image.png` recale l'image : repérage de la face, puis chaque fenêtre et
-   porte peinte est ramenée sur l'ouverture du modèle (déformation lissée en plaque mince). Il en sort `tex_facade_sud.png`.
-4. Au rendu, chaque `tex_<face>.png` présent est projeté à plat sur sa face. Ses murs, couvre-joints, vantaux et tôles
-   gardent la géométrie du modèle. `SANS_IA=1` revient aux matériaux procéduraux.
+1. `python textures_ia/gabarits.py` dessine un gabarit orthogonal par face et écrit `projection.json`
+   (rectangle en pixels, coordonnées monde, ouvertures).
+2. Le gabarit, une photo de référence et un prompt sont donnés à ChatGPT, qui repeint la face (`ia_<face>.png`).
+3. `python textures_ia/recaler.py <face> textures_ia/ia_<face>.png` recale l'image et écrit `tex_<face>.png`.
+   Par défaut, la face est repérée par sa boîte englobante et chaque fenêtre peinte est découpée puis recollée sur
+   l'ouverture du modèle. Variables utiles quand l'IA a pris des libertés :
+   - `BOITE=x0,y0,x1,y1` : la face dans l'image IA (quand un toit, un plancher ou des chevrons l'entourent) ;
+   - `EGOUT=y` : hauteur de l'égout dans l'image IA (pignons), recalée sur celle du gabarit ;
+   - `COUPES_Y="gab:ia;…"` et `PAIRES_X="gab:ia;…"` : hauteurs et abscisses à faire correspondre
+     (plancher d'étage, bords des fenêtres) par un étirement par morceaux, sans découpe ;
+   - `SANS_DEPLACEMENT=1` : ne déplace aucune ouverture.
+4. `python textures_ia/speciaux.py` prépare les textures répétables : corps de cuve (12 tôles égales, raccord
+   invisible, trappe face à l'eau), pieux (ligne d'eau ramenée au niveau 0) et plancher (sans couture).
+5. Au rendu, chaque `tex_<face>.png` présent est projeté en coordonnées monde : à plat sur les façades et les toits,
+   des deux côtés d'un mur selon sa normale (extérieur ou intérieur), en cylindre sur les cuves et en motif répété
+   sur les pieux et le plancher. `SANS_IA=1` revient aux matériaux procéduraux.
+
+Quand l'IA a dessiné les ouvertures nettement plus grandes ou ailleurs (bâtiment de la cheminée, pension),
+ce sont les portes et fenêtres du modèle qui ont été déplacées sur la peinture : bois et dessin coïncident
+sans retouche de l'image. Les ouvertures de la pension dans `gabarits.py` sont donc celles d'avant ce recalage.
 
 ## Utilisation
 

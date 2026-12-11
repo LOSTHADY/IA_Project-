@@ -3,7 +3,7 @@ Ancienne conserverie sur pilotis au bord de l'eau : modélisation fidèle aux ph
 (vue 3/4, vue de dessus, vue de face, vue de face rapprochée) et aux planches de détail.
 
     python assets.py                                   # modèles, textures, ciel (Poly Haven, CC0)
-    python build_conserverie.py --view all --samples 32 --res 1672
+    python build_conserverie.py --view all --samples 32 --res 0      (0 : taille des photos de référence)
     blender -b --python build_conserverie.py -- --view face --gpu --samples 512 --res 3548
 
 Vues : vue_3_4, dessus, face, face_rapprochee (ou all). Option --blend pour enregistrer la scène.
@@ -44,6 +44,11 @@ XQ0, XQ1 = -40.5, 40.5       # quai
 YR1 = 17.0                   # arrière du bâtiment de droite
 PX0, PX1, PY0, PY1 = -41.5, -15.9, 27.1, 34.4   # pension (recalée sur la vue de dessus)
 YG0, YG = 24.8, 24.9         # galeries de la pension (bord, garde-corps)
+# Pension : plancher 1,3 m au-dessus du quai et murs de 5,2 m. Sur la vue de face rapprochée (la mieux calée), seul
+# le haut d'une souche dépasse du faîtage de la halle A : la pension est donc plus basse que la première estimation
+# (plancher à +3,5 m, murs de 6 m). P_K est l'échelle verticale appliquée aux textures peintes sur ces mesures-là.
+P_ZB = ZD + 1.3
+P_K = 0.8675
 P_CHEMINEES = (-40.2, -33.0, -27.0, -21.2)      # 4 souches (vue de dessus)
 
 
@@ -492,10 +497,11 @@ def ia_color(t, face, U, V, repeat=False):
 def planar_uv(t, face, comp):
     pr = _proj(face)
     au, av = IA_AXES[face]
-    ref = {"quai": ZD, "pension": ZD + 3.5}.get(pr.get("ref_v", "abs"), 0.0)
+    ref = {"quai": ZD, "pension": P_ZB}.get(pr.get("ref_v", "abs"), 0.0)
     cv = t.math("SUBTRACT", comp[av], ref) if av == "z" else comp[av]
+    kv = P_K if (pr.get("ref_v") == "pension" and av == "z") else 1.0
     U = t.math("DIVIDE", t.math("SUBTRACT", comp[au], pr["u"][0]), pr["u"][1] - pr["u"][0])
-    V = t.math("DIVIDE", t.math("SUBTRACT", cv, pr["v"][0]), pr["v"][1] - pr["v"][0])
+    V = t.math("DIVIDE", t.math("SUBTRACT", cv, pr["v"][0] * kv), (pr["v"][1] - pr["v"][0]) * kv)
     return U, V
 
 
@@ -1065,9 +1071,9 @@ def walkway(pts, width=1.9, rails=True, step_piles=3.0, mat="bois_passerelle", g
 
 
 def build_walkways():
-    zb = ZD + 3.5                   # niveau de la pension
+    zb = P_ZB                       # niveau de la pension
     # quai -> pension (escalier puis passerelle)
-    walkway([(-39.0, 13.4, ZD), (-39.0, 19.0, ZD + 1.8), (-39.0, YG0 - 0.1, zb)], 1.8)
+    walkway([(-39.0, 13.4, ZD), (-39.0, 19.0, ZD + 0.5), (-39.0, YG0 - 0.1, zb)], 1.8)
     # pension -> rive gauche
     walkway([(PX0 - 0.4, 25.6, zb), (-50.0, 25.4, zb), (-60.0, 24.8, H(-60, 24.8) + 0.6)], 1.6)
     # quai avant gauche -> rivage
@@ -1533,7 +1539,7 @@ def tank(cx, cy, z0, idx, R=2.0, Hc=4.2):
                 q = Vector((cx, cy, zt + zb_ + dz)) + u * (R + 0.032)
                 B.box("cuve", tuple(q), (0.018, 0.02, 0.02), Matrix.Rotation(a0, 3, "Z"))
     for k in range(16):                                 # nervures du toit
-        a0 = 2 * math.pi * k / 16 + idx * 0.1
+        a0 = 2 * math.pi * k / 16                      # calées sur les nervures peintes (tex_cuve_toit)
         u = Vector((math.cos(a0), math.sin(a0), 0))
         p0 = Vector((cx, cy, zt + Hc + 0.09)) + u * (R - 0.02)
         p1 = Vector((cx, cy, zt + Hc + 0.6)) + u * 0.44
@@ -1628,9 +1634,9 @@ def build_boarding_house():
     portes vertes vitrées et fenêtres à petits carreaux, galeries superposées sur 7 travées, 3 souches
     de cheminée, sur pilotis à jambes de force."""
     x0, x1, y0, y1 = PX0, PX1, PY0, PY1
-    zb = ZD + 3.5
-    st = 2.85
-    eave, ridge = 2 * st + 0.3, 2 * st + 3.4
+    zb = P_ZB
+    st = 2.85 * P_K
+    eave, ridge = (2 * 2.85 + 0.3) * P_K, (2 * 2.85 + 3.4) * P_K
     nb = 8
     bw = (x1 - x0) / nb
     xg1 = x0 + 7 * bw                                   # fin des galeries
@@ -1649,30 +1655,29 @@ def build_boarding_house():
         B.aabb("pieu", x0 - 0.1, (xg1 + 0.2) if y == YG else x1 + 0.1, y - 0.14, y + 0.14, zb - 0.6, zb - 0.3)
     B.aabb("bois_passerelle", x0 - 0.2, x1 + 0.2, y0, y1 + 0.2, zb - 0.3, zb)
     B.aabb("bois_passerelle", x0 - 0.2, xg1 + 0.2, YG0, y0, zb - 0.3, zb)
-    # façade avant : porte, fenêtre, porte, fenêtre...
+    # façade avant : porte, fenêtre, porte, fenêtre... Ouvertures relevées sur les textures peintes par l'IA
+    # (tex_p_facade_sud.png, même méthode que pour le bâtiment de la cheminée) pour que bois et peinture coïncident.
     wf = Wall((0, y0, zb), "x")
     wins, doors = [], []
-    for k in range(nb):
-        uc = x0 + (k + 0.5) * bw
-        for lvl in (0, 1):
-            z0 = lvl * st
-            if k % 2 == 0:
-                doors.append((uc - 0.48, uc + 0.48, z0 + 0.02, z0 + 2.12))
-            else:
-                wins.append((uc - 0.52, uc + 0.52, z0 + 0.85, z0 + 2.3))
+    k = P_K                                             # hauteurs relevées sur les murs de 6 m, ramenées à 5,2 m
+    for (ua, ub) in ((-40.22, -39.06), (-33.76, -32.6), (-27.54, -26.38), (-21.21, -20.05)):
+        doors += [(ua, ub, 0.02, 2.44 * k), (ua, ub, st + 0.02, 5.65 * k)]
+    for (ua, ub) in ((-37.12, -35.86), (-30.85, -29.58), (-24.39, -23.13), (-18.41, -17.15)):
+        wins += [(ua, ub, 0.68 * k, 2.58 * k), (ua, ub, 3.81 * k, 5.7 * k)]
     m_ps, m_pn = IA_MATS.get("p_facade_sud", "blanc_bardage"), IA_MATS.get("p_facade_nord", "blanc_bardage")
     plank_wall(wf, x0, x1, 0.0, eave, m_ps, wins + doors, plank=0.16, horizontal=True, jitter=0.005)
     for o in wins:
-        win_grid(wf, *o, nx=3, ny=4, frame="cadre_blanc", broken=0.3)
+        win_grid(wf, *o, nx=4, ny=4, frame="cadre_blanc", broken=0.3)
     for o in doors:
         u0, u1, z0, z1 = o
+        h = z1 - z0
         plank_door(wf, u0, u1, z0, z1, mat=m_ps if m_ps != "blanc_bardage" else "vert_porte")
-        win_grid(wf, u0 + 0.14, u1 - 0.14, z1 - 0.95, z1 - 0.2, nx=2, ny=2, frame="vert_porte", broken=0.25)
+        win_grid(wf, u0 + 0.2, u1 - 0.2, z1 - 0.43 * h, z1 - 0.08 * h, nx=2, ny=2, frame="vert_porte", broken=0.25)
     for xg, inward in ((x0, -1), (x1, 1)):
         m_pg = IA_MATS.get("p_pignon_ouest" if inward < 0 else "p_pignon_est", "blanc_bardage")
         wg = Wall((xg, 0, zb), "y", inward=inward)
-        ow = [(y0 + 1.3, y0 + 2.3, 0.85, 2.3), (y1 - 2.3, y1 - 1.3, 0.85, 2.3), (y0 + 1.3, y0 + 2.3, st + 0.85, st + 2.3),
-              (y1 - 2.3, y1 - 1.3, st + 0.85, st + 2.3)]
+        ow = [(ya, yb, za, zb_) for (ya, yb) in (((31.91, 32.87), (28.59, 29.56)) if inward < 0 else ((28.63, 29.59), (31.94, 32.91)))
+              for (za, zb_) in ((1.1 * P_K, 2.53 * P_K), (4.28 * P_K, eave - 0.08))]   # relevées sur les pignons peints
         plank_wall(wg, y0, y1, 0.0, eave, m_pg, ow, plank=0.16, horizontal=True)
         for o in ow:
             win_grid(wg, *o, nx=3, ny=4, frame="cadre_blanc", broken=0.4)
@@ -1684,7 +1689,8 @@ def build_boarding_house():
                    zb + z, zb + z + 0.16)
             z += 0.16
     wb = Wall((0, y1, zb), "x", inward=-1)
-    ob = [(x0 + (k + 0.5) * bw - 0.5, x0 + (k + 0.5) * bw + 0.5, lv * st + 0.85, lv * st + 2.3) for k in (1, 3, 5, 7) for lv in (0, 1)]
+    ob = [(ua, ub, za, zb_) for (ua, ub) in ((-18.57, -17.36), (-25.8, -24.59), (-32.81, -31.6), (-40.04, -38.83))
+          for (za, zb_) in ((0.77 * P_K, 2.54 * P_K), (3.86 * P_K, 5.63 * P_K))]   # relevées sur la façade nord peinte
     plank_wall(wb, x0, x1, 0.0, eave, m_pn, ob, plank=0.16, horizontal=True)
     for o in ob:
         win_grid(wb, *o, nx=3, ny=4, frame="cadre_blanc", broken=0.4)
@@ -2033,6 +2039,9 @@ def build():
 ARGS_EXPO = float(os.environ.get("EXPO", "1.5"))
 
 
+REF_W = {"face": 1774}
+
+
 def render_views(view, samples, res, outdir):
     setup_render(samples)
     SCENE.cycles.transparent_max_bounces = 16
@@ -2043,8 +2052,9 @@ def render_views(view, samples, res, outdir):
     names = list(VUES) if view == "all" else view.split(",")
     for name in names:
         SCENE.camera = bpy.data.objects["cam_" + name]
-        SCENE.render.resolution_x = res
-        SCENE.render.resolution_y = int(res / VUES[name][4])
+        w = res if res > 0 else REF_W.get(name, 1672)     # --res 0 : largeur de la photo de référence
+        SCENE.render.resolution_x = w
+        SCENE.render.resolution_y = int(round(w / VUES[name][4]))
         SCENE.render.filepath = os.path.join(outdir, f"{name}{ARGS.suffix}.png")
         bpy.ops.render.render(write_still=True)
         print("RENDU", SCENE.render.filepath)
