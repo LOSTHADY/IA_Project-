@@ -5,9 +5,9 @@ Recale une image peinte par l'IA sur son gabarit, puis découpe la face en textu
                                                                    textures_ia/controle_facade_sud.jpg
 
 1. Repérage grossier : la face est la zone non blanche ; sa boîte englobante est alignée sur celle du gabarit.
-2. Affinage ouverture par ouverture : chaque fenêtre ou porte peinte est retrouvée autour de sa position
-   prévue (corrélation sur la forme sombre de l'ouverture), puis un champ de déformation lissé (plaque
-   mince) ramène chacune exactement sur l'ouverture du modèle, sans déchirer le reste du mur.
+2. Ouvertures : chaque fenêtre ou porte peinte est retrouvée (zone qui tranche sur la couleur du mur,
+   plusieurs échelles), puis découpée et recollée exactement sur l'ouverture du modèle ; son ancienne place
+   est rebouchée avec le bardage voisin pris à la même hauteur. Les planches restent droites.
 3. Découpe du rectangle de la face (projection.json) : la texture couvre exactement la face en coordonnées monde.
 """
 import json
@@ -39,6 +39,134 @@ def edges(img_bgr):
     return cv2.GaussianBlur(e, (0, 0), 3.0).astype(np.float32) / 255.0
 
 
+def wall_mask(img, box):
+    """Écart à la couleur dominante du mur (Lab), lissé : fort sur les fenêtres, portes, planches condamnées."""
+    x0, y0, x1, y1 = box
+    lab = cv2.cvtColor(img, cv2.COLOR_BGR2LAB).astype(np.float32)
+    region = lab[y0:y1, x0:x1].reshape(-1, 3)
+    med = np.median(region, axis=0)
+    d = np.sqrt(((lab - med) * np.array([0.6, 1.0, 1.0], np.float32)) ** 2).sum(-1) if False else \
+        np.sqrt((((lab - med) * np.array([0.6, 1.0, 1.0], np.float32)) ** 2).sum(-1))
+    d = cv2.GaussianBlur(d, (0, 0), 2.0)
+    m = np.clip((d - 18.0) / 22.0, 0, 1)
+    out = np.zeros_like(m)
+    out[y0:y1, x0:x1] = m[y0:y1, x0:x1]
+    return out
+
+
+def feather(h, w, f):
+    a = np.ones((h, w), np.float32)
+    for k in range(f):
+        v = (k + 1) / (f + 1)
+        a[k, :] = np.minimum(a[k, :], v)
+        a[h - 1 - k, :] = np.minimum(a[h - 1 - k, :], v)
+        a[:, k] = np.minimum(a[:, k], v)
+        a[:, w - 1 - k] = np.minimum(a[:, w - 1 - k], v)
+    return a[..., None]
+
+
+def move_openings(img, ops, box):
+    H_, W_ = img.shape[:2]
+    gray = cv2.GaussianBlur(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), (0, 0), 1.2).astype(np.float32)
+    found, pending = [], []
+    for (x0, y0, x1, y1, kind) in ops:
+        x0, y0, x1, y1 = int(x0), int(y0), int(x1), int(y1)
+        w, h = x1 - x0, y1 - y0
+        if kind not in ("win", "lightwin"):
+            pending.append((x0, y0, x1, y1))
+            continue
+        best = None
+        for sc in (0.9, 1.0, 1.1, 1.2, 1.32):
+            tw, th = max(6, int(w * sc)), max(6, int(h * sc))
+            fr, out_ = max(3, int(0.06 * min(tw, th))), 10
+            tpl = np.full((th + 2 * (fr + out_), tw + 2 * (fr + out_)), 120, np.float32)   # mur
+            tpl[out_:-out_, out_:-out_] = 210                                             # cadre clair
+            tpl[out_ + fr:-(out_ + fr), out_ + fr:-(out_ + fr)] = 45                      # vitrage sombre
+            R = 140
+            cx, cy = (x0 + x1) // 2, (y0 + y1) // 2
+            xa, xb = max(0, cx - tpl.shape[1] // 2 - R), min(W_, cx + tpl.shape[1] // 2 + R)
+            ya, yb = max(0, cy - tpl.shape[0] // 2 - R), min(H_, cy + tpl.shape[0] // 2 + R)
+            if xb - xa <= tpl.shape[1] or yb - ya <= tpl.shape[0]:
+                continue
+            res = cv2.matchTemplate(gray[ya:yb, xa:xb], tpl, cv2.TM_CCOEFF_NORMED)
+            yy, xx = np.mgrid[0:res.shape[0], 0:res.shape[1]]
+            sx_all = xa + xx + fr + out_ + tw / 2
+            sy_all = ya + yy + fr + out_ + th / 2
+            pen = np.hypot(sx_all - cx, sy_all - cy) / 320.0
+            sc_map = res - pen
+            k = int(np.argmax(sc_map))
+            iy, ix = divmod(k, res.shape[1])
+            score = float(sc_map[iy, ix])
+            if best is None or score > best[0]:
+                best = (score, xa + ix + fr + out_, ya + iy + fr + out_, tw, th, float(res[iy, ix]))
+        if best and best[5] > 0.27:
+            found.append(((x0, y0, x1, y1), best[1:5]))
+    # portes et planches condamnées : même décalage que les fenêtres voisines
+    for d in pending:
+        if not found:
+            break
+        cx = (d[0] + d[2]) / 2
+        near = sorted(found, key=lambda f: abs((f[0][0] + f[0][2]) / 2 - cx))[:2]
+        dx = np.median([f[1][0] - f[0][0] for f in near])
+        dy = np.median([f[1][1] - f[0][1] for f in near])
+        if abs((near[0][0][0] + near[0][0][2]) / 2 - cx) < 260:
+            found.append((d, (int(d[0] + dx), int(d[1] + dy), d[2] - d[0], d[3] - d[1])))
+    if not found:
+        return img
+    moves = [np.hypot(s[0] + s[2] / 2 - (d[0] + d[2]) / 2, s[1] + s[3] / 2 - (d[1] + d[3]) / 2) for d, s in found]
+    print(f"ouvertures retrouvées : {len(found)}/{len(ops)}, décalage moyen {np.mean(moves):.1f} px, max {np.max(moves):.1f} px")
+    if np.max(moves) < 6:
+        print("ouvertures déjà en place : image gardée telle quelle")
+        return img
+    out = img.copy()
+    src = img.copy()
+    margin = 9
+    occupied = np.zeros((H_, W_), np.uint8)
+    for (d, (sx, sy, sw, sh)) in found:
+        ex, ey = int(0.22 * sw), int(0.22 * sh)
+        occupied[max(0, sy - margin - ey):sy + sh + margin + ey, max(0, sx - margin - ex):sx + sw + margin + ex] = 1
+        occupied[max(0, d[1] - margin):d[3] + margin, max(0, d[0] - margin):d[2] + margin] = 1
+    bx0, by0, bx1, by1 = box
+    # a) reboucher les ouvertures peintes avec le mur voisin pris à la même hauteur (bardage vertical)
+    for (d, (sx, sy, sw, sh)) in found:
+        ex, ey = int(0.22 * sw), int(0.22 * sh)
+        x0, y0 = max(bx0, sx - margin - ex), max(by0, sy - margin - ey)
+        x1, y1 = min(bx1, sx + sw + margin + ex), min(by1, sy + sh + margin + max(ey, int(0.45 * sh)))
+        w, h = x1 - x0, y1 - y0
+        best = None
+        for off in sorted(range(-4 * w, 4 * w + 1, max(4, w // 6)), key=abs):
+            if abs(off) < w:
+                continue
+            a0, a1 = x0 + off, x1 + off
+            if a0 < bx0 or a1 > bx1:
+                continue
+            o_ = occupied[y0:y1, a0:a1].mean()
+            if best is None or o_ < best[0]:
+                best = (o_, off)
+            if o_ == 0:
+                break
+        if best is None:
+            continue
+        patch = src[y0:y1, x0 + best[1]:x1 + best[1]].astype(np.float32)
+        al = feather(h, w, 6)
+        out[y0:y1, x0:x1] = (patch * al + out[y0:y1, x0:x1].astype(np.float32) * (1 - al)).astype(np.uint8)
+    # b) recoller chaque ouverture peinte, à la taille exacte de l'ouverture du modèle
+    for (d, (sx, sy, sw, sh)) in found:
+        mx_, my_ = int(margin * sw / max(1, d[2] - d[0])), int(margin * sh / max(1, d[3] - d[1]))
+        a0, b0 = max(0, sx - mx_), max(0, sy - my_)
+        a1, b1 = min(W_, sx + sw + mx_), min(H_, sy + sh + my_)
+        patch = src[b0:b1, a0:a1]
+        dx0, dy0 = d[0] - margin, d[1] - margin
+        dw, dh = d[2] - d[0] + 2 * margin, d[3] - d[1] + 2 * margin
+        if dw < 4 or dh < 4 or patch.size == 0:
+            continue
+        patch = cv2.resize(patch, (dw, dh), interpolation=cv2.INTER_CUBIC).astype(np.float32)
+        al = feather(dh, dw, 4)
+        tgt = out[dy0:dy0 + dh, dx0:dx0 + dw].astype(np.float32)
+        out[dy0:dy0 + dh, dx0:dx0 + dw] = (patch * al + tgt * (1 - al)).astype(np.uint8)
+    return out
+
+
 def main(face, src):
     proj = json.load(open(os.path.join(HERE, "projection.json"), encoding="utf-8"))[face]
     gab = cv2.imread(os.path.join(HERE, proj["image"]))
@@ -52,43 +180,12 @@ def main(face, src):
     sx, sy = (gx1 - gx0) / max(1, ix1 - ix0), (gy1 - gy0) / max(1, iy1 - iy0)
     A = np.array([[sx, 0, gx0 - ix0 * sx], [0, sy, gy0 - iy0 * sy]], np.float32)
     warped = cv2.warpAffine(ia, A, (W, H), flags=cv2.INTER_CUBIC, borderValue=(255, 255, 255))
-    # 2. affinage ouverture par ouverture
+    # 2. ouvertures : chaque fenêtre ou porte peinte est retrouvée (forme qui tranche sur la couleur du mur),
+    #    puis découpée et recollée exactement sur l'ouverture du modèle ; le trou est rebouché avec le mur voisin.
     gx0, gy0, gx1, gy1 = [int(v) for v in (gx0, gy0, gx1, gy1)]
-    gray = cv2.GaussianBlur(cv2.cvtColor(warped, cv2.COLOR_BGR2GRAY), (0, 0), 1.5).astype(np.float32)
-    src_pts, dst_pts = [], []
-    for (x0, y0, x1, y1, kind) in proj.get("ouvertures_px", []):
-        x0, y0, x1, y1 = int(x0), int(y0), int(x1), int(y1)
-        m = 10
-        tpl = np.full((y1 - y0 + 2 * m, x1 - x0 + 2 * m), 200, np.float32)     # mur clair autour
-        tpl[m:-m, m:-m] = 60                                                    # ouverture sombre
-        if kind in ("door", "leaf", "board"):
-            tpl[m:-m, m:-m] = 120
-        R = 45
-        ya, yb, xa, xb = y0 - m - R, y1 + m + R, x0 - m - R, x1 + m + R
-        if ya < 0 or xa < 0 or yb > H or xb > W:
-            continue
-        res = cv2.matchTemplate(gray[ya:yb, xa:xb], tpl, cv2.TM_CCOEFF_NORMED)
-        _, score, _, loc = cv2.minMaxLoc(res)
-        dx, dy = loc[0] - R, loc[1] - R
-        if score > 0.25 and abs(dx) < R and abs(dy) < R:
-            cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-            dst_pts.append((cx, cy))
-            src_pts.append((cx + dx, cy + dy))
-    if dst_pts:
-        from scipy.interpolate import RBFInterpolator
-        border = [(x, y) for x in np.linspace(gx0, gx1, 9) for y in (gy0, gy1)] + \
-                 [(x, y) for y in np.linspace(gy0, gy1, 5) for x in (gx0, gx1)]
-        P = np.array(dst_pts + border, np.float64)
-        D = np.array([(sx_ - dx_, sy_ - dy_) for (sx_, sy_), (dx_, dy_) in zip(src_pts, dst_pts)] + [(0, 0)] * len(border))
-        rbf = RBFInterpolator(P, D, kernel="thin_plate_spline", smoothing=8.0)
-        step = 8
-        gx, gy = np.meshgrid(np.arange(0, W, step), np.arange(0, H, step))
-        d = rbf(np.stack([gx.ravel(), gy.ravel()], 1)).reshape(gy.shape + (2,)).astype(np.float32)
-        d = cv2.resize(d, (W, H), interpolation=cv2.INTER_LINEAR)
-        mx, my = np.meshgrid(np.arange(W, dtype=np.float32), np.arange(H, dtype=np.float32))
-        warped = cv2.remap(warped, mx + d[..., 0], my + d[..., 1], cv2.INTER_CUBIC, borderValue=(255, 255, 255))
-        moves = np.hypot(*(np.array(src_pts) - np.array(dst_pts)).T)
-        print(f"ouvertures recalées : {len(dst_pts)}/{len(proj['ouvertures_px'])}, déplacement moyen {moves.mean():.1f} px, max {moves.max():.1f} px")
+    ops = [o for o in proj.get("ouvertures_px", []) if o[4] != "leaf"]
+    if ops and os.environ.get("SANS_DEPLACEMENT") != "1":
+        warped = move_openings(warped, ops, (gx0, gy0, gx1, gy1))
     # 3. découpe de la face
     x0, y0, x1, y1 = [int(round(v)) for v in proj["rect_px"]]
     tex = warped[y0:y1, x0:x1]

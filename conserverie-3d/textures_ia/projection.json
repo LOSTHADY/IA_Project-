@@ -126,9 +126,13 @@
         "win"
       ]
     ],
+    "groupe": "hangar",
     "face": "mur y = 5,1 (sud)",
-    "axe_u": "x monde",
-    "axe_v": "z au-dessus du quai"
+    "axe_u": "x",
+    "axe_v": "z",
+    "ref_v": "quai",
+    "cote": "ext",
+    "normale": "-y"
   },
   "facade_nord": {
     "image": "gabarit_facade_nord.png",
@@ -194,9 +198,13 @@
         "win"
       ]
     ],
+    "groupe": "hangar",
     "face": "mur y = 20 (nord)",
-    "axe_u": "x monde (inversé)",
-    "axe_v": "z au-dessus du quai"
+    "axe_u": "x",
+    "axe_v": "z",
+    "ref_v": "quai",
+    "cote": "ext",
+    "normale": "+y"
   },
   "pignon_ouest": {
     "image": "gabarit_pignon_ouest.png",
@@ -248,9 +256,13 @@
         "leaf"
       ]
     ],
+    "groupe": "hangar",
     "face": "pignon x = -35,1 (ouest)",
-    "axe_u": "y monde (inversé : nord à gauche)",
-    "axe_v": "z au-dessus du quai"
+    "axe_u": "y",
+    "axe_v": "z",
+    "ref_v": "quai",
+    "cote": "ext",
+    "normale": "-x"
   },
   "toiture": {
     "image": "gabarit_toiture.png",
@@ -273,9 +285,1263 @@
       20.5
     ],
     "ouvertures_px": [],
+    "groupe": "hangar",
     "face": "toit de la halle A, vu de dessus",
-    "axe_u": "x monde",
-    "axe_v": "y monde (nord en haut)",
-    "faitage_y": 12.55
+    "axe_u": "x",
+    "axe_v": "y",
+    "ref_v": "abs",
+    "cote": "ext",
+    "normale": "+z"
+  },
+  "int_mur_sud": {
+    "image": "gabarit_int_mur_sud.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      326.7,
+      1496.0,
+      697.3
+    ],
+    "u": [
+      -7.6,
+      -35.1
+    ],
+    "v": [
+      0.0,
+      7.0
+    ],
+    "ouvertures_px": [
+      [
+        1154.8,
+        559.7,
+        1235.0,
+        647.0,
+        "lightwin"
+      ],
+      [
+        979.3,
+        559.7,
+        1059.5,
+        647.0,
+        "lightwin"
+      ],
+      [
+        828.9,
+        559.7,
+        911.6,
+        647.0,
+        "lightwin"
+      ],
+      [
+        553.1,
+        559.7,
+        628.3,
+        647.0,
+        "lightwin"
+      ],
+      [
+        465.4,
+        559.7,
+        545.6,
+        647.0,
+        "lightwin"
+      ],
+      [
+        390.2,
+        559.7,
+        457.9,
+        647.0,
+        "lightwin"
+      ],
+      [
+        766.2,
+        559.7,
+        823.9,
+        647.0,
+        "board"
+      ],
+      [
+        89.4,
+        575.5,
+        222.2,
+        696.3,
+        "door"
+      ],
+      [
+        841.4,
+        347.9,
+        916.6,
+        432.6,
+        "lightwin"
+      ],
+      [
+        753.7,
+        347.9,
+        828.9,
+        432.6,
+        "lightwin"
+      ],
+      [
+        665.9,
+        347.9,
+        741.1,
+        432.6,
+        "lightwin"
+      ],
+      [
+        327.5,
+        347.9,
+        402.7,
+        432.6,
+        "lightwin"
+      ],
+      [
+        244.8,
+        347.9,
+        320.0,
+        432.6,
+        "lightwin"
+      ],
+      [
+        162.1,
+        347.9,
+        237.3,
+        432.6,
+        "lightwin"
+      ],
+      [
+        89.4,
+        347.9,
+        154.5,
+        432.6,
+        "lightwin"
+      ]
+    ],
+    "groupe": "hangar_interieur",
+    "face": "face intérieure du mur sud",
+    "axe_u": "x",
+    "axe_v": "z",
+    "ref_v": "quai",
+    "cote": "int",
+    "normale": "+y"
+  },
+  "int_mur_nord": {
+    "image": "gabarit_int_mur_nord.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      326.7,
+      1496.0,
+      697.3
+    ],
+    "u": [
+      -35.1,
+      -7.6
+    ],
+    "v": [
+      0.0,
+      7.0
+    ],
+    "ouvertures_px": [
+      [
+        198.8,
+        358.5,
+        273.0,
+        432.6,
+        "lightwin"
+      ],
+      [
+        421.2,
+        358.5,
+        495.3,
+        432.6,
+        "lightwin"
+      ],
+      [
+        643.6,
+        358.5,
+        717.7,
+        432.6,
+        "lightwin"
+      ],
+      [
+        865.9,
+        358.5,
+        940.1,
+        432.6,
+        "lightwin"
+      ],
+      [
+        1088.3,
+        358.5,
+        1162.4,
+        432.6,
+        "lightwin"
+      ],
+      [
+        1310.7,
+        358.5,
+        1384.8,
+        432.6,
+        "lightwin"
+      ]
+    ],
+    "groupe": "hangar_interieur",
+    "face": "face intérieure du mur nord",
+    "axe_u": "x",
+    "axe_v": "z",
+    "ref_v": "quai",
+    "cote": "int",
+    "normale": "-y"
+  },
+  "int_pignon_ouest": {
+    "image": "gabarit_int_pignon_ouest.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      151.1,
+      40.0,
+      1384.9,
+      984.0
+    ],
+    "u": [
+      5.1,
+      20.0
+    ],
+    "v": [
+      0.0,
+      11.4
+    ],
+    "ouvertures_px": [
+      [
+        598.2,
+        586.5,
+        929.5,
+        984.0,
+        "barn"
+      ],
+      [
+        730.7,
+        155.9,
+        813.5,
+        238.7,
+        "lightwin"
+      ]
+    ],
+    "groupe": "hangar_interieur",
+    "face": "face intérieure du pignon ouest",
+    "axe_u": "y",
+    "axe_v": "z",
+    "ref_v": "quai",
+    "cote": "int",
+    "normale": "+x"
+  },
+  "int_sol": {
+    "image": "gabarit_int_sol.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      117.6,
+      1496.0,
+      906.4
+    ],
+    "u": [
+      -35.1,
+      -7.6
+    ],
+    "v": [
+      5.1,
+      20.0
+    ],
+    "ouvertures_px": [],
+    "groupe": "hangar_interieur",
+    "face": "plancher de la halle A, vu de dessus",
+    "axe_u": "x",
+    "axe_v": "y",
+    "ref_v": "abs",
+    "cote": "ext",
+    "normale": "+z"
+  },
+  "int_sous_toiture": {
+    "image": "gabarit_int_sous_toiture.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      105.9,
+      1496.0,
+      918.1
+    ],
+    "u": [
+      -7.1,
+      -35.6
+    ],
+    "v": [
+      4.6,
+      20.5
+    ],
+    "ouvertures_px": [],
+    "groupe": "hangar_interieur",
+    "face": "dessous du toit de la halle A, vu d'en bas (sud en bas)",
+    "axe_u": "x",
+    "axe_v": "y",
+    "ref_v": "abs",
+    "cote": "int",
+    "normale": "-z"
+  },
+  "b_facade_sud": {
+    "image": "gabarit_b_facade_sud.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      324.0,
+      1496.0,
+      700.0
+    ],
+    "u": [
+      1.1,
+      28.2
+    ],
+    "v": [
+      0.0,
+      7.0
+    ],
+    "ouvertures_px": [
+      [
+        77.1,
+        571.1,
+        255.1,
+        699.0,
+        "door"
+      ],
+      [
+        341.6,
+        560.4,
+        387.4,
+        649.0,
+        "win"
+      ],
+      [
+        451.0,
+        560.4,
+        509.5,
+        649.0,
+        "win"
+      ],
+      [
+        629.1,
+        560.4,
+        674.9,
+        649.0,
+        "win"
+      ],
+      [
+        921.1,
+        560.4,
+        1001.7,
+        649.0,
+        "win"
+      ],
+      [
+        1136.0,
+        560.4,
+        1216.6,
+        649.0,
+        "board"
+      ],
+      [
+        107.6,
+        345.4,
+        183.9,
+        431.4,
+        "win"
+      ],
+      [
+        183.9,
+        345.4,
+        260.2,
+        431.4,
+        "win"
+      ],
+      [
+        260.2,
+        345.4,
+        336.5,
+        431.4,
+        "win"
+      ],
+      [
+        501.9,
+        345.4,
+        573.1,
+        431.4,
+        "win"
+      ],
+      [
+        573.1,
+        345.4,
+        644.3,
+        431.4,
+        "win"
+      ],
+      [
+        644.3,
+        345.4,
+        718.1,
+        431.4,
+        "win"
+      ],
+      [
+        819.9,
+        345.4,
+        891.1,
+        431.4,
+        "win"
+      ],
+      [
+        891.1,
+        345.4,
+        959.8,
+        431.4,
+        "win"
+      ],
+      [
+        959.8,
+        345.4,
+        1031.0,
+        431.4,
+        "win"
+      ],
+      [
+        1163.3,
+        345.4,
+        1232.0,
+        431.4,
+        "win"
+      ],
+      [
+        1232.0,
+        345.4,
+        1300.7,
+        431.4,
+        "win"
+      ],
+      [
+        1300.7,
+        345.4,
+        1366.8,
+        431.4,
+        "win"
+      ]
+    ],
+    "groupe": "halle_b",
+    "face": "mur sud de la halle B",
+    "axe_u": "x",
+    "axe_v": "z",
+    "ref_v": "quai",
+    "cote": "ext",
+    "normale": "-y"
+  },
+  "b_facade_nord": {
+    "image": "gabarit_b_facade_nord.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      324.0,
+      1496.0,
+      700.0
+    ],
+    "u": [
+      28.2,
+      1.1
+    ],
+    "v": [
+      0.0,
+      7.0
+    ],
+    "ouvertures_px": [
+      [
+        1313.3,
+        356.2,
+        1388.5,
+        431.4,
+        "win"
+      ],
+      [
+        1098.4,
+        356.2,
+        1173.6,
+        431.4,
+        "win"
+      ],
+      [
+        883.5,
+        356.2,
+        958.7,
+        431.4,
+        "win"
+      ],
+      [
+        668.6,
+        356.2,
+        743.8,
+        431.4,
+        "win"
+      ],
+      [
+        453.7,
+        356.2,
+        528.9,
+        431.4,
+        "win"
+      ],
+      [
+        238.8,
+        356.2,
+        314.0,
+        431.4,
+        "win"
+      ]
+    ],
+    "groupe": "halle_b",
+    "face": "mur nord de la halle B",
+    "axe_u": "x",
+    "axe_v": "z",
+    "ref_v": "quai",
+    "cote": "ext",
+    "normale": "+y"
+  },
+  "b_toiture": {
+    "image": "gabarit_b_toiture.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      100.1,
+      1496.0,
+      923.9
+    ],
+    "u": [
+      0.6000000000000001,
+      28.7
+    ],
+    "v": [
+      4.6,
+      20.5
+    ],
+    "ouvertures_px": [],
+    "groupe": "halle_b",
+    "face": "toit de la halle B, vu de dessus",
+    "axe_u": "x",
+    "axe_v": "y",
+    "ref_v": "abs",
+    "cote": "ext",
+    "normale": "+z"
+  },
+  "r_pignon_sud": {
+    "image": "gabarit_r_pignon_sud.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      352.8,
+      40.0,
+      1183.2,
+      984.0
+    ],
+    "u": [
+      28.2,
+      37.7
+    ],
+    "v": [
+      0.0,
+      10.8
+    ],
+    "ouvertures_px": [
+      [
+        676.2,
+        367.8,
+        1052.1,
+        634.4,
+        "win"
+      ],
+      [
+        737.4,
+        114.3,
+        798.6,
+        175.5,
+        "win"
+      ],
+      [
+        702.4,
+        800.4,
+        824.8,
+        982.3,
+        "barn"
+      ],
+      [
+        912.2,
+        809.2,
+        1017.1,
+        982.3,
+        "door"
+      ]
+    ],
+    "groupe": "batiment_cheminee",
+    "face": "pignon sud (face à l'eau)",
+    "axe_u": "x",
+    "axe_v": "z",
+    "ref_v": "quai",
+    "cote": "ext",
+    "normale": "-y"
+  },
+  "r_facade_est": {
+    "image": "gabarit_r_facade_est.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      143.9,
+      40.0,
+      1392.1,
+      984.0
+    ],
+    "u": [
+      5.1,
+      17.0
+    ],
+    "v": [
+      0.0,
+      9.0
+    ],
+    "ouvertures_px": [
+      [
+        406.1,
+        396.6,
+        657.9,
+        669.3,
+        "win"
+      ],
+      [
+        825.7,
+        396.6,
+        1077.4,
+        669.3,
+        "win"
+      ],
+      [
+        553.0,
+        753.2,
+        699.8,
+        981.9,
+        "door"
+      ]
+    ],
+    "groupe": "batiment_cheminee",
+    "face": "façade est",
+    "axe_u": "y",
+    "axe_v": "z",
+    "ref_v": "quai",
+    "cote": "ext",
+    "normale": "+x"
+  },
+  "r_toiture": {
+    "image": "gabarit_r_toiture.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      384.5,
+      40.0,
+      1151.5,
+      984.0
+    ],
+    "u": [
+      27.75,
+      38.150000000000006
+    ],
+    "v": [
+      4.6499999999999995,
+      17.45
+    ],
+    "ouvertures_px": [],
+    "groupe": "batiment_cheminee",
+    "face": "toit gris-bleu, vu de dessus (faîtage nord-sud)",
+    "axe_u": "x",
+    "axe_v": "y",
+    "ref_v": "abs",
+    "cote": "ext",
+    "normale": "+z"
+  },
+  "p_facade_sud": {
+    "image": "gabarit_p_facade_sud.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      341.4,
+      1496.0,
+      682.6
+    ],
+    "u": [
+      -41.5,
+      -15.9
+    ],
+    "v": [
+      0.0,
+      6.0
+    ],
+    "ouvertures_px": [
+      [
+        103.7,
+        562.0,
+        158.3,
+        681.5,
+        "door"
+      ],
+      [
+        111.7,
+        573.4,
+        150.3,
+        616.1,
+        "win"
+      ],
+      [
+        103.7,
+        400.0,
+        158.3,
+        519.4,
+        "door"
+      ],
+      [
+        111.7,
+        411.3,
+        150.3,
+        454.0,
+        "win"
+      ],
+      [
+        283.4,
+        551.8,
+        342.6,
+        634.3,
+        "win"
+      ],
+      [
+        283.4,
+        389.7,
+        342.6,
+        472.2,
+        "win"
+      ],
+      [
+        467.7,
+        562.0,
+        522.3,
+        681.5,
+        "door"
+      ],
+      [
+        475.7,
+        573.4,
+        514.3,
+        616.1,
+        "win"
+      ],
+      [
+        467.7,
+        400.0,
+        522.3,
+        519.4,
+        "door"
+      ],
+      [
+        475.7,
+        411.3,
+        514.3,
+        454.0,
+        "win"
+      ],
+      [
+        647.4,
+        551.8,
+        706.6,
+        634.3,
+        "win"
+      ],
+      [
+        647.4,
+        389.7,
+        706.6,
+        472.2,
+        "win"
+      ],
+      [
+        831.7,
+        562.0,
+        886.3,
+        681.5,
+        "door"
+      ],
+      [
+        839.7,
+        573.4,
+        878.3,
+        616.1,
+        "win"
+      ],
+      [
+        831.7,
+        400.0,
+        886.3,
+        519.4,
+        "door"
+      ],
+      [
+        839.7,
+        411.3,
+        878.3,
+        454.0,
+        "win"
+      ],
+      [
+        1011.4,
+        551.8,
+        1070.6,
+        634.3,
+        "win"
+      ],
+      [
+        1011.4,
+        389.7,
+        1070.6,
+        472.2,
+        "win"
+      ],
+      [
+        1195.7,
+        562.0,
+        1250.3,
+        681.5,
+        "door"
+      ],
+      [
+        1203.7,
+        573.4,
+        1242.3,
+        616.1,
+        "win"
+      ],
+      [
+        1195.7,
+        400.0,
+        1250.3,
+        519.4,
+        "door"
+      ],
+      [
+        1203.7,
+        411.3,
+        1242.3,
+        454.0,
+        "win"
+      ],
+      [
+        1375.4,
+        551.8,
+        1434.6,
+        634.3,
+        "win"
+      ],
+      [
+        1375.4,
+        389.7,
+        1434.6,
+        472.2,
+        "win"
+      ]
+    ],
+    "groupe": "pension",
+    "face": "façade sud (derrière les galeries)",
+    "axe_u": "x",
+    "axe_v": "z",
+    "ref_v": "pension",
+    "cote": "ext",
+    "normale": "-y"
+  },
+  "p_facade_nord": {
+    "image": "gabarit_p_facade_nord.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      341.4,
+      1496.0,
+      682.6
+    ],
+    "u": [
+      -15.9,
+      -41.5
+    ],
+    "v": [
+      0.0,
+      6.0
+    ],
+    "ouvertures_px": [
+      [
+        1194.6,
+        551.8,
+        1251.4,
+        634.3,
+        "win"
+      ],
+      [
+        1194.6,
+        389.7,
+        1251.4,
+        472.2,
+        "win"
+      ],
+      [
+        830.6,
+        551.8,
+        887.4,
+        634.3,
+        "win"
+      ],
+      [
+        830.6,
+        389.7,
+        887.4,
+        472.2,
+        "win"
+      ],
+      [
+        466.6,
+        551.8,
+        523.4,
+        634.3,
+        "win"
+      ],
+      [
+        466.6,
+        389.7,
+        523.4,
+        472.2,
+        "win"
+      ],
+      [
+        102.6,
+        551.8,
+        159.4,
+        634.3,
+        "win"
+      ],
+      [
+        102.6,
+        389.7,
+        159.4,
+        472.2,
+        "win"
+      ]
+    ],
+    "groupe": "pension",
+    "face": "façade nord",
+    "axe_u": "x",
+    "axe_v": "z",
+    "ref_v": "pension",
+    "cote": "ext",
+    "normale": "+y"
+  },
+  "p_pignon_ouest": {
+    "image": "gabarit_p_pignon_ouest.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      389.4,
+      40.0,
+      1146.6,
+      984.0
+    ],
+    "u": [
+      34.4,
+      27.1
+    ],
+    "v": [
+      0.0,
+      9.1
+    ],
+    "ouvertures_px": [
+      [
+        908.0,
+        745.4,
+        1011.8,
+        895.8,
+        "win"
+      ],
+      [
+        524.2,
+        745.4,
+        628.0,
+        895.8,
+        "win"
+      ],
+      [
+        908.0,
+        449.8,
+        1011.8,
+        600.2,
+        "win"
+      ],
+      [
+        524.2,
+        449.8,
+        628.0,
+        600.2,
+        "win"
+      ]
+    ],
+    "groupe": "pension",
+    "face": "pignon ouest",
+    "axe_u": "y",
+    "axe_v": "z",
+    "ref_v": "pension",
+    "cote": "ext",
+    "normale": "-x"
+  },
+  "p_pignon_est": {
+    "image": "gabarit_p_pignon_est.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      389.4,
+      40.0,
+      1146.6,
+      984.0
+    ],
+    "u": [
+      27.1,
+      34.4
+    ],
+    "v": [
+      0.0,
+      9.1
+    ],
+    "ouvertures_px": [
+      [
+        524.2,
+        745.4,
+        628.0,
+        895.8,
+        "win"
+      ],
+      [
+        908.0,
+        745.4,
+        1011.8,
+        895.8,
+        "win"
+      ],
+      [
+        524.2,
+        449.8,
+        628.0,
+        600.2,
+        "win"
+      ],
+      [
+        908.0,
+        449.8,
+        1011.8,
+        600.2,
+        "win"
+      ]
+    ],
+    "groupe": "pension",
+    "face": "pignon est",
+    "axe_u": "y",
+    "axe_v": "z",
+    "ref_v": "pension",
+    "cote": "ext",
+    "normale": "+x"
+  },
+  "p_toiture": {
+    "image": "gabarit_p_toiture.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      288.6,
+      1496.0,
+      735.4
+    ],
+    "u": [
+      -41.9,
+      -15.5
+    ],
+    "v": [
+      26.700000000000003,
+      34.8
+    ],
+    "ouvertures_px": [],
+    "groupe": "pension",
+    "face": "toit, vu de dessus (4 souches)",
+    "axe_u": "x",
+    "axe_v": "y",
+    "ref_v": "abs",
+    "cote": "ext",
+    "normale": "+z"
+  },
+  "cuve_corps": {
+    "image": "gabarit_cuve_corps.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      268.7,
+      1496.0,
+      755.3
+    ],
+    "u": [
+      0.0,
+      12.566370614359172
+    ],
+    "v": [
+      0.0,
+      4.2
+    ],
+    "ouvertures_px": [],
+    "groupe": "cuves",
+    "face": "corps de cuve déroulé (tour complet, ouest à gauche)",
+    "axe_u": "angle",
+    "axe_v": "z",
+    "ref_v": "cuve",
+    "cote": "ext",
+    "normale": "radial",
+    "rayon": 2.0
+  },
+  "cuve_toit": {
+    "image": "gabarit_cuve_toit.png",
+    "taille": [
+      1024,
+      1024
+    ],
+    "rect_px": [
+      40.0,
+      40.0,
+      984.0,
+      984.0
+    ],
+    "u": [
+      -2.15,
+      2.15
+    ],
+    "v": [
+      -2.15,
+      2.15
+    ],
+    "ouvertures_px": [],
+    "groupe": "cuves",
+    "face": "toit conique vu de dessus",
+    "axe_u": "x",
+    "axe_v": "y",
+    "ref_v": "cuve_local",
+    "cote": "ext",
+    "normale": "+z"
+  },
+  "pieux": {
+    "image": "gabarit_pieux.png",
+    "taille": [
+      1024,
+      1536
+    ],
+    "rect_px": [
+      312.8,
+      40.0,
+      711.2,
+      1496.0
+    ],
+    "u": [
+      0.0,
+      2.6
+    ],
+    "v": [
+      -2.0,
+      7.5
+    ],
+    "ouvertures_px": [],
+    "groupe": "pieux",
+    "face": "bande de texture des pieux : 7 faces de 0,37 m, du fond (-2 m) jusque sous le platelage (+7,5 m)",
+    "axe_u": "tour",
+    "axe_v": "z",
+    "ref_v": "abs",
+    "cote": "ext",
+    "normale": "toutes"
+  },
+  "plancher_quai": {
+    "image": "gabarit_plancher_quai.png",
+    "taille": [
+      1536,
+      1024
+    ],
+    "rect_px": [
+      60.0,
+      40.0,
+      1476.0,
+      984.0
+    ],
+    "u": [
+      0.0,
+      6.0
+    ],
+    "v": [
+      0.0,
+      4.0
+    ],
+    "ouvertures_px": [],
+    "groupe": "planchers",
+    "face": "platelage du quai et des passerelles, vu de dessus, répétable (planches dans le sens y)",
+    "axe_u": "x_rep",
+    "axe_v": "y_rep",
+    "ref_v": "abs",
+    "cote": "ext",
+    "normale": "+z",
+    "repetable": true
   }
 }
