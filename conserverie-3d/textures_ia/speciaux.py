@@ -84,7 +84,23 @@ def plancher():
     print("plancher_quai", out.shape[1], "x", out.shape[0], "joints", a, b)
 
 
+def planches_interieures():
+    """Travée sans fenêtre du mur intérieur peint (poteau à poteau, plancher à sablière) : bardage intérieur
+    répétable pour la halle B, le bâtiment de la cheminée, la partie effondrée et les doublages (3,5 m x 7 m)."""
+    im = cv2.imread(P("ia_int_mur_sud.png"))
+    x0, x1, ext = 1877, 2154, 10                         # axes des poteaux ; quelques colonnes au-delà pour le raccord
+    wide = cv2.resize(im[12:652, x0:x1 + ext], (2 * (x1 + ext - x0), 1280), interpolation=cv2.INTER_CUBIC)
+    W, k = 2 * (x1 - x0), 2 * ext
+    out = wide[:, :W].astype(np.float32)
+    after = wide[:, W:W + k].astype(np.float32)          # ce qui suit le bord droit : doit précéder le bord gauche
+    ramp = np.linspace(0, 1, k).reshape(1, -1, 1)
+    out[:, :k] = after * (1 - ramp) + out[:, :k] * ramp
+    cv2.imwrite(P("tex_int_planches.png"), out.astype(np.uint8))
+    print("int_planches", W, "x", out.shape[0])
+
+
 if __name__ == "__main__":
+    planches_interieures()
     cuve_corps()
     pieux()
     plancher()

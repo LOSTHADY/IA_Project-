@@ -61,6 +61,17 @@ Quand l'IA a dessiné les ouvertures nettement plus grandes ou ailleurs (bâtime
 ce sont les portes et fenêtres du modèle qui ont été déplacées sur la peinture : bois et dessin coïncident
 sans retouche de l'image. Les ouvertures de la pension dans `gabarits.py` sont donc celles d'avant ce recalage.
 
+## Intérieurs, épaisseur des murs, effondrement
+
+- murs épais (0,18 m) : parement intérieur, tableaux autour des portes et fenêtres, lisse haute ;
+- intérieur traversable : on entre par la porte de grange (halle A), on passe sous l'effondrement le long du mur sud,
+  on traverse la halle B, puis le bâtiment de la cheminée par une grande baie ; sorties par sa porte sud, sa porte
+  est ouverte, ou la grande porte ouverte de la halle B ;
+- bardage intérieur répétable (`tex_int_planches.png`, tiré du mur intérieur peint) pour B, la cheminée, la
+  partie effondrée et la pension ; dessous du toit de B peint comme celui de A ;
+- effondrement : fermes encore debout, pans de toiture tombés d'un seul tenant (chevrons, pannes, tôles), gravats au
+  milieu sur les solives cassées, passage dégagé côté quai.
+
 ## Utilisation
 
 ```bash
@@ -76,7 +87,18 @@ Le `.blend` est autonome (images empaquetées, fichier compressé) et s'ouvre av
 Tout est rattaché à l'objet vide `CONSERVERIE` : pour placer la conserverie dans une autre carte, on déplace,
 tourne ou met à l'échelle cet objet, et les textures suivent (les matériaux lisent leurs coordonnées dans son repère).
 `SANS_DECOR=1` retire le relief, l'eau, la rive et la forêt. Pour mettre à jour, il suffit de relancer la commande.
-Les matériaux sont des nœuds Blender : pour un moteur de jeu, il faudra les cuire en textures UV.
+Pour un moteur de jeu, `JEU=1` produit une version où chaque surface a de vraies UV et un matériau standard à une
+seule image de couleur (export glTF/FBX propre) :
+
+```bash
+JEU=1 SANS_DECOR=1 python build_conserverie.py --view none --blend conserverie_jeu.blend
+```
+
+- façades, toits, cuves, pieux, plancher et intérieurs peints : UV calculées comme les projections du rendu ;
+  les tôles à dessous peint sont doublées (une face par côté) ;
+- bois, tôles, peintures, fer… : couleur procédurale cuite en tuiles de 3 m, projection cubique à l'échelle réelle ;
+- vitres translucides ; aucune carte de relief ni de rugosité, pour qu'aucun outil d'import ne les prenne pour la
+  couleur. Vérifié par un export glTF : 43 matériaux, tous avec une texture de couleur, toutes les primitives avec UV.
 
 Vues : `vue_3_4`, `dessus`, `face`, `face_rapprochee`, `interieur` (halle A, exposition réglée automatiquement), `all`. `--res 0` : taille des photos de référence. Variable `EXPO` pour l'exposition (1,5 par défaut).
 Le script réutilise les outils du projet voisin `../batiment-3d/build_batiment.py`
