@@ -2108,7 +2108,7 @@ def auto_exposure(name, target=0.36):
     sc = SCENE.render
     keep = (sc.resolution_x, sc.resolution_y, sc.filepath, SCENE.cycles.samples, SCENE.cycles.use_denoising)
     sc.resolution_x, sc.resolution_y = 320, int(320 / VUES[name][4])
-    SCENE.cycles.samples, SCENE.cycles.use_denoising = 6, False
+    SCENE.cycles.samples, SCENE.cycles.use_denoising = 24, True        # débruité : sinon presque tout est noir
     tmp = os.path.join("/tmp", "_expo_" + name + ".png")
     for _ in range(3):
         sc.filepath = tmp
@@ -2117,9 +2117,10 @@ def auto_exposure(name, target=0.36):
         px = list(im.pixels)
         bpy.data.images.remove(im)
         lum = sorted(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2] for i in range(0, len(px), 4))
-        med = max(lum[len(lum) // 2], 1e-3)
-        step = max(-2.0, min(3.0, 2.2 * math.log2(target / med)))
-        print(f"EXPOSITION {name} : médiane {med:.3f}, exposition {SCENE.view_settings.exposure:.2f} -> {SCENE.view_settings.exposure + step:.2f}")
+        core = lum[len(lum) // 10:len(lum) * 9 // 10]                # moyenne sans les 10 % extrêmes
+        med = max(sum(core) / max(1, len(core)), 1e-3)
+        step = max(-2.0, min(2.5, 2.2 * math.log2(target / med)))
+        print(f"EXPOSITION {name} : luminosité {med:.3f}, exposition {SCENE.view_settings.exposure:.2f} -> {SCENE.view_settings.exposure + step:.2f}")
         SCENE.view_settings.exposure += step
         if abs(step) < 0.15:
             break
