@@ -68,10 +68,17 @@ pip install bpy                     # Blender en module Python (3.13)
 python assets.py                    # modèles, textures et ciel Poly Haven (CC0) dans assets/
 python build_conserverie.py --view all --samples 32 --res 1672
 python build_conserverie.py --view face --samples 8 --res 800 --out /tmp/test      # essai rapide
-python build_conserverie.py --view none --blend conserverie.blend                 # scène à ouvrir dans Blender
+python build_conserverie.py --view none --blend conserverie_scene_complete.blend                 # scène complète
+SANS_DECOR=1 python build_conserverie.py --view none --blend conserverie_seule.blend            # conserverie seule
 ```
 
-Vues : `vue_3_4`, `dessus`, `face`, `face_rapprochee`, `all`. Variable `EXPO` pour l'exposition (1,5 par défaut).
+Le `.blend` est autonome (images empaquetées, fichier compressé) et s'ouvre avec les réglages des rendus.
+Tout est rattaché à l'objet vide `CONSERVERIE` : pour placer la conserverie dans une autre carte, on déplace,
+tourne ou met à l'échelle cet objet, et les textures suivent (les matériaux lisent leurs coordonnées dans son repère).
+`SANS_DECOR=1` retire le relief, l'eau, la rive et la forêt. Pour mettre à jour, il suffit de relancer la commande.
+Les matériaux sont des nœuds Blender : pour un moteur de jeu, il faudra les cuire en textures UV.
+
+Vues : `vue_3_4`, `dessus`, `face`, `face_rapprochee`, `interieur` (halle A, exposition réglée automatiquement), `all`. `--res 0` : taille des photos de référence. Variable `EXPO` pour l'exposition (1,5 par défaut).
 Le script réutilise les outils du projet voisin `../batiment-3d/build_batiment.py`
 (planches, tôles, garde-corps, matériaux) : garder les deux dossiers côte à côte.
 Sur une carte graphique : `blender -b --python build_conserverie.py -- --view all --gpu --samples 512 --res 3344`.
@@ -82,7 +89,7 @@ La scène tient dans environ 5 Go de mémoire.
 - `build_conserverie.py` : la scène complète (relief, eau, quai, bâtiments, décor, caméras, rendu)
 - `assets.py` : liste et téléchargement des ressources Poly Haven
 - `reference/` : photos de référence et planches de détail
-- `renders/` : rendus des quatre vues et planche de comparaison
+- `renders/` : rendus des quatre vues entièrement texturés et planche de comparaison ; `renders/procedural/` : premiers rendus aux matériaux procéduraux
 
 ## Crédits
 

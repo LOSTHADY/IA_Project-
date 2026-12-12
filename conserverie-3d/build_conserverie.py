@@ -78,11 +78,38 @@ def H(x, y):
 # ----------------------------------------------------------------------------
 # Matériaux propres au lieu
 # ----------------------------------------------------------------------------
+def racine():
+    """Objet vide parent de toute la scène : on le déplace, le tourne ou le met à l'échelle pour placer la
+    conserverie dans une autre carte ; les matériaux lisent leurs coordonnées dans son repère."""
+    ob = bpy.data.objects.get("CONSERVERIE")
+    if ob is None:
+        ob = bpy.data.objects.new("CONSERVERIE", None)
+        ob.empty_display_type = "ARROWS"
+        ob.empty_display_size = 10.0
+        SCENE.collection.objects.link(ob)
+    return ob
+
+
+def pos_ref(t):
+    """Position dans le repère de la conserverie (et non du monde)."""
+    tc = t.n("ShaderNodeTexCoord")
+    tc.object = racine()
+    return tc.outputs["Object"]
+
+
+def normal_ref(t):
+    """Normale dans le repère de la conserverie."""
+    g = t.n("ShaderNodeNewGeometry")
+    vt = t.n("ShaderNodeVectorTransform", vector_type="NORMAL", convert_from="WORLD", convert_to="OBJECT")
+    t.link(g.outputs["Normal"], vt.inputs[0])
+    return vt.outputs[0]
+
+
 def haze(t, c, near=140.0, far=900.0, amount=0.6, col="a3adb0"):
     """Brume atmosphérique selon la distance au site (et non à la caméra : la vue de dessus reste nette)."""
     g = t.n("ShaderNodeNewGeometry")
     vm = t.n("ShaderNodeVectorMath", operation="MULTIPLY")
-    t.link(g.outputs["Position"], vm.inputs[0])
+    t.link(pos_ref(t), vm.inputs[0])
     vm.inputs[1].default_value = (1.0, 1.0, 0.0)
     vd = t.n("ShaderNodeVectorMath", operation="DISTANCE")
     t.link(vm.outputs[0], vd.inputs[0])
@@ -116,7 +143,7 @@ def mat_pile(name):
     m, t = new_mat(name)
     REF[name] = "6e675c"
     g = t.n("ShaderNodeNewGeometry")
-    z = t.sep(g.outputs["Position"]).outputs[2]
+    z = t.sep(pos_ref(t)).outputs[2]
     c, grain = wood_color(t, srgb("7a7366"), srgb("3a352e"), srgb("a49c8c"))
     split = t.noise(3.0, 8.0, 0.7, t.coord((14, 14, 0.4)))                   # fentes verticales
     c = t.mix(t.maprange(split, 0.62, 0.7, 0.0, 0.7), c, srgb("2a2620"))
@@ -153,7 +180,7 @@ def mat_barnacles(name):
     n = t.noise(40.0, 4.0, 0.6, t.coord())
     c = t.ramp(n, [(0.3, srgb("6e685c")), (0.6, srgb("b4ac98")), (0.85, srgb("d8d0bc"))])
     g = t.n("ShaderNodeNewGeometry")
-    z = t.sep(g.outputs["Position"]).outputs[2]
+    z = t.sep(pos_ref(t)).outputs[2]
     c = t.mix(t.maprange(z, 0.3, -0.6, 0.0, 0.6), c, srgb("2e2a22"))
     c = t.mix(t.maprange(t.noise(3.0, 4.0, 0.6, t.coord()), 0.55, 0.7, 0.0, 0.5), c, srgb("5a6a2a"))
     c = haze(t, c)
@@ -183,7 +210,7 @@ def mat_red_boards(name, paint="983428", fade="b4604e"):
     st = t.noise(1.2, 9.0, 0.62, t.coord((1, 1, 0.3)))
     c = t.mix(t.maprange(st, 0.58, 0.72, 0.0, 0.45), c, srgb("5a3a2a"))
     g = t.n("ShaderNodeNewGeometry")
-    z = t.sep(g.outputs["Position"]).outputs[2]
+    z = t.sep(pos_ref(t)).outputs[2]
     moss = t.math("MULTIPLY", t.maprange(z, ZD + 0.9, ZD + 0.1, 0.0, 1.0),
                   t.maprange(t.noise(3.0, 6.0, 0.6, t.coord()), 0.4, 0.6, 0.2, 1.0))
     c = t.mix(moss, c, srgb("6a6a28"))
@@ -346,7 +373,7 @@ def mat_rock(name):
     m, t = new_mat(name)
     REF[name] = "55524c"
     g = t.n("ShaderNodeNewGeometry")
-    z = t.sep(g.outputs["Position"]).outputs[2]
+    z = t.sep(pos_ref(t)).outputs[2]
     n = t.noise(1.2, 8.0, 0.65, t.coord())
     c = t.ramp(n, [(0.3, srgb("1e1d1a")), (0.55, srgb("3e3b35")), (0.8, srgb("5e5a52"))])
     lich = t.maprange(t.noise(3.0, 6.0, 0.6, t.coord()), 0.55, 0.65, 0.0, 0.5)
@@ -525,14 +552,14 @@ def mat_projected(face):
     m, t = new_mat(name)
     REF[name] = "a04838"
     g = t.n("ShaderNodeNewGeometry")
-    sp = t.sep(g.outputs["Position"])
+    sp = t.sep(pos_ref(t))
     comp = {"x": sp.outputs[0], "y": sp.outputs[1], "z": sp.outputs[2]}
     col = ia_color(t, face, *planar_uv(t, face, comp))
     inner = IA_INTERIEUR.get(face)
     if inner and _proj(inner[0]) and os.path.exists(os.path.join(TEX_IA, f"tex_{inner[0]}.png")):
         IA_AXES.setdefault(inner[0], IA_AXES[face])
         col_in = ia_color(t, inner[0], *planar_uv(t, inner[0], comp))
-        nrm = t.sep(g.outputs["Normal"])
+        nrm = t.sep(normal_ref(t))
         k = {"x": 0, "y": 1, "z": 2}[inner[1]]
         side = t.math("GREATER_THAN", t.math("MULTIPLY", nrm.outputs[k], float(inner[2])), 0.3)
         col = t.mix(side, col, col_in)
@@ -547,7 +574,7 @@ def mat_projected_tank():
     m, t = new_mat("ia_cuve")
     REF["ia_cuve"] = "a8a49c"
     g = t.n("ShaderNodeNewGeometry")
-    sp = t.sep(g.outputs["Position"])
+    sp = t.sep(pos_ref(t))
     x, y, z = sp.outputs[0], sp.outputs[1], sp.outputs[2]
     a, b, c_ = TANK_X
     cx = t.math("ADD", a, t.math("ADD", t.math("MULTIPLY", t.math("GREATER_THAN", x, (a + b) / 2), b - a),
@@ -574,7 +601,7 @@ def mat_projected_repeat(face, name, su, sv, axes=("x", "y"), v_off=0.0, mix_xy=
     m, t = new_mat(name)
     REF[name] = "8a8478"
     g = t.n("ShaderNodeNewGeometry")
-    sp = t.sep(g.outputs["Position"])
+    sp = t.sep(pos_ref(t))
     comp = {"x": sp.outputs[0], "y": sp.outputs[1], "z": sp.outputs[2]}
     cu = t.math("ADD", comp["x"], comp["y"]) if mix_xy else comp[axes[0]]
     U = t.math("DIVIDE", cu, su)
@@ -1469,7 +1496,7 @@ def mat_tank(name):
     m, t = new_mat(name)
     REF[name] = "a8a49c"
     g = t.n("ShaderNodeNewGeometry")
-    z = t.sep(g.outputs["Position"]).outputs[2]
+    z = t.sep(pos_ref(t)).outputs[2]
     r = t.objrand()
     gv = t.noise(1.5, 5.0, 0.55, t.coord())
     base = t.mix(t.maprange(gv, 0.3, 0.7, 0.0, 1.0), srgb("a29e96"), srgb("767470"))
@@ -1989,7 +2016,10 @@ VUES = {
     "dessus": ((4.8, -99.2, 277.5), (4.8, 14.68, 0.0), 50.0, 122.6, 1672 / 941, 0.0),   # recalée (13 points, 12 px)
     "face": ((-22.1, -325.7, 30.1), (-13.21, -226.29, 23.87), 100.0, None, 1774 / 887, 0.41),
     "face_rapprochee": ((-49.61, -391.7, 65.84), (-38.53, -293.27, 52.11), 150.8, None, 1672 / 941, 0.97),
+    # intérieur de la halle A, vers le pignon ouest et sa porte de grange (pas de photo de référence)
+    "interieur": ((-17.0, 15.2, ZD + 1.7), (-35.1, 11.2, ZD + 3.9), 19.0, None, 1672 / 941, 0.0),
 }
+VUES_INTERIEURES = {"interieur"}      # exposition réglée sur l'intérieur, comme une photo prise dedans
 
 
 def build():
@@ -2014,7 +2044,9 @@ def build():
         MATS["bois_quai"] = MATS["ia_plancher"]
     if "cuve" in IA_MATS:
         MATS["cuve"] = MATS["ia_cuve"]
-    build_terrain()
+    decor = os.environ.get("SANS_DECOR") != "1"         # SANS_DECOR=1 : conserverie seule (sans relief, eau ni forêt)
+    if decor:
+        build_terrain()
     build_pier()
     build_walkways()
     build_collapse_ramp()
@@ -2025,21 +2057,73 @@ def build():
     build_chimney()
     build_boarding_house()
     B.finish()
-    build_shore()
+    if decor:
+        build_shore()
     build_barnacles()
-    build_forest()
+    if decor:
+        build_forest()
     setup_world()
     for name, (loc, tgt, lens, ortho, ratio, roll) in VUES.items():
         cam = add_camera("cam_" + name, loc, tgt, lens, ortho)
         q = cam.rotation_euler.to_quaternion() @ Quaternion((0, 0, 1), math.radians(roll))
         cam.rotation_euler = q.to_euler()
         bpy.data.objects["cam_" + name].data.clip_end = 4000
+    root = racine()
+    for ob in SCENE.objects:                            # tout est rattaché à l'objet vide CONSERVERIE
+        if ob is not root and ob.parent is None:
+            ob.parent = root
+
+
+def sauver_blend(path):
+    """Fichier .blend autonome : images empaquetées (grandes PNG passées en JPEG), compressé."""
+    from PIL import Image as PImage
+    tmp = os.path.join(os.path.dirname(path), "_images_jpeg")
+    os.makedirs(tmp, exist_ok=True)
+    for img in bpy.data.images:
+        fp = bpy.path.abspath(img.filepath) if img.source == "FILE" else ""
+        if fp.lower().endswith(".png") and os.path.exists(fp) and os.path.getsize(fp) > 1_500_000 and img.users:
+            jp = os.path.join(tmp, os.path.splitext(os.path.basename(fp))[0] + ".jpg")
+            PImage.open(fp).convert("RGB").save(jp, quality=92)
+            img.filepath = jp
+            img.reload()
+    bpy.ops.file.pack_all()
+    setup_render(32)                                    # réglages des rendus (Cycles, AgX, vue 3/4)
+    SCENE.cycles.transparent_max_bounces = 16
+    SCENE.view_settings.look = "AgX - Medium High Contrast"
+    SCENE.view_settings.exposure = ARGS_EXPO
+    SCENE.camera = bpy.data.objects["cam_vue_3_4"]
+    SCENE.render.resolution_x, SCENE.render.resolution_y = 1672, 941
+    bpy.ops.wm.save_as_mainfile(filepath=path, compress=True)
+    print("BLEND", path, round(os.path.getsize(path) / 1e6, 1), "Mo")
 
 
 ARGS_EXPO = float(os.environ.get("EXPO", "1.5"))
 
 
 REF_W = {"face": 1774}
+
+
+def auto_exposure(name, target=0.36):
+    """Petits rendus d'essai : l'exposition est ajustée jusqu'à une luminosité médiane donnée (vue intérieure)."""
+    sc = SCENE.render
+    keep = (sc.resolution_x, sc.resolution_y, sc.filepath, SCENE.cycles.samples, SCENE.cycles.use_denoising)
+    sc.resolution_x, sc.resolution_y = 320, int(320 / VUES[name][4])
+    SCENE.cycles.samples, SCENE.cycles.use_denoising = 6, False
+    tmp = os.path.join("/tmp", "_expo_" + name + ".png")
+    for _ in range(3):
+        sc.filepath = tmp
+        bpy.ops.render.render(write_still=True)
+        im = bpy.data.images.load(tmp, check_existing=False)
+        px = list(im.pixels)
+        bpy.data.images.remove(im)
+        lum = sorted(0.2126 * px[i] + 0.7152 * px[i + 1] + 0.0722 * px[i + 2] for i in range(0, len(px), 4))
+        med = max(lum[len(lum) // 2], 1e-3)
+        step = max(-2.0, min(3.0, 2.2 * math.log2(target / med)))
+        print(f"EXPOSITION {name} : médiane {med:.3f}, exposition {SCENE.view_settings.exposure:.2f} -> {SCENE.view_settings.exposure + step:.2f}")
+        SCENE.view_settings.exposure += step
+        if abs(step) < 0.15:
+            break
+    sc.resolution_x, sc.resolution_y, sc.filepath, SCENE.cycles.samples, SCENE.cycles.use_denoising = keep
 
 
 def render_views(view, samples, res, outdir):
@@ -2052,6 +2136,13 @@ def render_views(view, samples, res, outdir):
     names = list(VUES) if view == "all" else view.split(",")
     for name in names:
         SCENE.camera = bpy.data.objects["cam_" + name]
+        SCENE.view_settings.exposure = ARGS_EXPO
+        SCENE.cycles.samples = samples
+        SCENE.cycles.diffuse_bounces = 4
+        if name in VUES_INTERIEURES:
+            SCENE.cycles.samples = samples * 2
+            SCENE.cycles.diffuse_bounces = 6
+            auto_exposure(name)
         w = res if res > 0 else REF_W.get(name, 1672)     # --res 0 : largeur de la photo de référence
         SCENE.render.resolution_x = w
         SCENE.render.resolution_y = int(round(w / VUES[name][4]))
@@ -2063,6 +2154,6 @@ def render_views(view, samples, res, outdir):
 if __name__ == "__main__":
     build()
     if ARGS.blend:
-        bpy.ops.wm.save_as_mainfile(filepath=os.path.abspath(ARGS.blend))
+        sauver_blend(os.path.abspath(ARGS.blend))
     if ARGS.view != "none":
         render_views(ARGS.view, ARGS.samples, ARGS.res, ARGS.out)
