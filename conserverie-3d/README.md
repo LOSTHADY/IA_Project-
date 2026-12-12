@@ -63,14 +63,35 @@ sans retouche de l'image. Les ouvertures de la pension dans `gabarits.py` sont d
 
 ## Intérieurs, épaisseur des murs, effondrement
 
-- murs épais (0,18 m) : parement intérieur, tableaux autour des portes et fenêtres, lisse haute ;
-- intérieur traversable : on entre par la porte de grange (halle A), on passe sous l'effondrement le long du mur sud,
-  on traverse la halle B, puis le bâtiment de la cheminée par une grande baie ; sorties par sa porte sud, sa porte
-  est ouverte, ou la grande porte ouverte de la halle B ;
+- murs épais (0,18 m) : parement intérieur jointif, tableaux autour des portes et fenêtres, trumeaux entre fenêtres
+  voisines, poteaux d'angle, lisse haute, sablière biaise sous la tôle (plus de jour en haut des murs) ; triangles des
+  pignons calés sous la tôle, avec planches de rive. Un balayage par rayons des murs doublés est passé de 3 749 points
+  de jour à 6 (bords de fenêtres) ;
 - bardage intérieur répétable (`tex_int_planches.png`, tiré du mur intérieur peint) pour B, la cheminée, la
   partie effondrée et la pension ; dessous du toit de B peint comme celui de A ;
-- effondrement : fermes encore debout, pans de toiture tombés d'un seul tenant (chevrons, pannes, tôles), gravats au
-  milieu sur les solives cassées, passage dégagé côté quai.
+- partie C : murs et toit entiers, sauf un trou de 4,4 m dans le toit ; une ferme a son arbalétrier sud rompu, le
+  faîtage est cassé au-dessus du trou (son morceau du milieu est tombé côté nord), une panne pend, une autre est
+  tombée, les tôles sont au sol de part et d'autre de la voie.
+
+## Parcours de jeu (coupe A)
+
+Le jeu est en 2.5D sur un seul plan : `PLAN_Y` = 12,55 m, l'axe des halles, sous le faîtage (objet vide
+`PLAN_DE_JEU`). Coupe annotée du modèle dans ce plan : `level/coupe_plan_de_jeu.jpg`.
+
+- véhicules (voiture, 4x4, moto, quad), d'ouest en est au niveau du quai (+7,5 m) : pont sur chevalets (à plat,
+  4,4 m de large, culée en caisson), grande porte de 4 × 4,8 m, halles A, C et B d'un seul volume, baie de 4 × 4 m
+  dans la cloison de la chaufferie, porte coulissante de 4 × 2,8 m, cale de halage à 15 % jusqu'au banc de sable
+  (+1 m) ;
+- verticalité : porche sur la grande porte (+5,4 m) avec une échelle de bois depuis le quai et une échelle de fer
+  jusqu'au faîtage ; toits des halles (on marche sur le faîtage, +11,4 m) ; trou du toit avec une échelle clouée sur la
+  ferme rompue (du sol au faîtage) ; auvent sur la porte est (+3,1 m, on y saute) et échelle à crinoline jusqu'au toit
+  de la chaufferie ; deux trappes de visite et une passerelle sous le quai (+4 m), plus une échelle vers la plage ;
+- toutes les échelles sont de profil (barreaux le long de y, contre des parois perpendiculaires à la caméra), jamais
+  face à la caméra ; elles sont dans le plan et doivent être traversables par les véhicules dans le moteur ;
+- bande de ±1,9 m autour du plan gardée libre au ras des planchers (débris, établi, tôles tombées rangés de côté) ;
+  `level/controle_plan.py` le vérifie (et rend la coupe) ;
+- les trappes sont de vrais trous de 0,9 m dans le quai, sur le trajet des véhicules : leur mettre un collider
+  « véhicules seulement » dans le moteur.
 
 ## Utilisation
 
@@ -98,7 +119,8 @@ JEU=1 SANS_DECOR=1 python build_conserverie.py --view none --blend conserverie_j
   les tôles à dessous peint sont doublées (une face par côté) ;
 - bois, tôles, peintures, fer… : couleur procédurale cuite en tuiles de 3 m, projection cubique à l'échelle réelle ;
 - vitres translucides ; aucune carte de relief ni de rugosité, pour qu'aucun outil d'import ne les prenne pour la
-  couleur. Vérifié par un export glTF : 43 matériaux, tous avec une texture de couleur, toutes les primitives avec UV.
+  couleur. Vérifié par un export glTF : 45 matériaux, tous avec une texture de couleur, toutes les primitives avec UV ;
+  le repère `PLAN_DE_JEU` est exporté comme un nœud vide.
 
 Vues : `vue_3_4`, `dessus`, `face`, `face_rapprochee`, `interieur` (halle A, exposition réglée automatiquement), `all`. `--res 0` : taille des photos de référence. Variable `EXPO` pour l'exposition (1,5 par défaut).
 Le script réutilise les outils du projet voisin `../batiment-3d/build_batiment.py`
@@ -110,6 +132,7 @@ La scène tient dans environ 5 Go de mémoire.
 
 - `build_conserverie.py` : la scène complète (relief, eau, quai, bâtiments, décor, caméras, rendu)
 - `assets.py` : liste et téléchargement des ressources Poly Haven
+- `level/` : croquis et coupes du niveau, contrôle du plan de jeu (`controle_plan.py`) et coupe annotée
 - `reference/` : photos de référence et planches de détail
 - `renders/` : rendus des quatre vues entièrement texturés et planche de comparaison ; `renders/procedural/` : premiers rendus aux matériaux procéduraux
 

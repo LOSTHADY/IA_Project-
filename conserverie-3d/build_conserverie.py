@@ -52,6 +52,17 @@ YG0, YG = 24.8, 24.9         # galeries de la pension (bord, garde-corps)
 P_ZB = ZD + 1.3
 P_K = 0.8675
 P_CHEMINEES = (-40.2, -33.0, -27.0, -21.2)      # 4 souches (vue de dessus)
+# Plan de jeu (2.5D, coupe A) : un seul plan, l'axe des halles, sous le faîtage. Les véhicules arrivent par le pont
+# sur chevalets à l'ouest, traversent A, C, B et la chaufferie au niveau du quai, et ressortent par la cale de halage
+# à l'est. Les échelles sont toutes de profil (contre des parois perpendiculaires à la caméra).
+PLAN_Y = (Y0 + Y1) / 2                     # 12,55 m
+VOIE = (PLAN_Y - 1.9, PLAN_Y + 1.9)        # bande gardée libre au ras des planchers (véhicules)
+LARG_VOIE = 4.4                            # largeur du pont et de la cale
+Z_PASS = 4.0                               # passerelle sous le quai (au-dessus de l'eau)
+PONT_X0 = XQ0 - 15.5                       # culée du pont sur chevalets
+PENTE_CALE = 0.15
+CALE_X1 = XQ1 + (ZD - 1.0) / PENTE_CALE    # pied de la cale, sur le banc de sable (+1 m)
+TRAPPES = ((-38.95, -38.05), (38.85, 39.75))     # trappes de visite du quai (x), centrées sur le plan de jeu
 
 
 def smooth(a, b, x):
@@ -72,6 +83,7 @@ def H(x, y):
     z -= smooth(58, 74, x) * 3.0
     z += smooth(-42, -62, x) * smooth(-30, -8, y) * (4.5 + 0.08 * max(0.0, y + 20))
     z += smooth(44, 52, x) * (1 - smooth(60, 70, x)) * smooth(-26, -12, y) * (1 - smooth(6, 16, y)) * 4.0
+    z += smooth(68, 86, x) * smooth(-8, 2, y) * (1 - smooth(22, 34, y)) * 4.6     # banc de sable au pied de la cale
     z += 0.25 * math.sin(x * 0.31 + y * 0.17) * math.sin(y * 0.23 - x * 0.11)
     z += (0.45 - 0.22 * smooth(-4, -14, y)) * math.sin(x * 0.083 + 1.7 * math.sin(y * 0.05)) * math.sin(y * 0.07 + x * 0.031) * (1 - smooth(3, 8, z))
     return z
@@ -722,7 +734,8 @@ def doublage(wall, u0, u1, z0, z1, mat, openings=(), d=EP_MUR, reveal="bois_gris
     autour de chaque ouverture, lisse haute qui ferme le vide sous le toit, abouts aux extrémités."""
     wi = copy.copy(wall)
     wi.O = wall.O + wall.V * d
-    plank_wall(wi, u0, u1, z0, z1, mat, [o[:4] for o in openings], plank=0.26, gap=0.004, thick=0.025, jitter=0.003)
+    plank_wall(wi, u0, u1, z0, z1, mat, [o[:4] for o in openings], plank=0.26, gap=-0.002, thick=0.025, jitter=0.003,
+               usure=False)              # planches jointives (léger recouvrement) : pas de fente de jour
     for o in openings:
         a, b, c, e = o[:4]
         w, h, zc = b - a, e - c, (c + e) / 2
@@ -732,6 +745,12 @@ def doublage(wall, u0, u1, z0, z1, mat, openings=(), d=EP_MUR, reveal="bois_gris
             wall.box(reveal, (a + b) / 2, d / 2 + 0.012, e + 0.025, w + 0.1, d + 0.025, 0.05)
         if c > z0 + 0.06:                                  # appui, un peu saillant côté intérieur
             wall.box(reveal, (a + b) / 2, d / 2 + 0.03, c - 0.025, w + 0.14, d + 0.06, 0.05)
+    ops = sorted(o[:4] for o in openings)
+    for (a1, b1, c1, e1), (a2, b2, c2, e2) in zip(ops, ops[1:]):   # trumeau entre deux baies voisines : les
+        g = a2 - b1                                                # planches qui les chevauchent sautent, il
+        zc0, zc1 = max(c1, c2), min(e1, e2)                       # restait une fente de jour entre les jambages
+        if 0 < g < 0.6 and zc1 > zc0:
+            wall.box(reveal, (b1 + a2) / 2, d / 2 + 0.012, (zc0 + zc1) / 2, g + 0.02, d + 0.025, zc1 - zc0 + 0.05)
     if top:
         wall.box(reveal, (u0 + u1) / 2, d / 2 + 0.012, z1 - 0.06, u1 - u0, d + 0.025, 0.12)
     for uu, on in ((u0, caps[0]), (u1, caps[1])):
@@ -834,6 +853,12 @@ def gable_hall(x0, x1, y0, y1, z0, eave, ridge, mat_wall, front_open, roof_mats,
     board_batten(wb, x0, x1, 0.0, eave, mw("back"), [o[:4] for o in back_open])
     for o in back_open:
         win_grid(wb, *o[:4], broken=0.5)
+    for xg, spec in ((x0, gable_w), (x1, gable_e)):       # poteaux d'angle (ferment le coin des deux parements)
+        if spec != "skip":
+            si = 1 if xg == x0 else -1
+            for yc, sy in ((y0, 1), (y1, -1)):
+                B.aabb("bois_gris", min(xg, xg + si * (EP_MUR + 0.06)), max(xg, xg + si * (EP_MUR + 0.06)),
+                       min(yc, yc + sy * (EP_MUR + 0.06)), max(yc, yc + sy * (EP_MUR + 0.06)), z0, z0 + eave)
     if lining:
         lm = (lambda k: mw(k)) if lining == "ia" else (lambda k: lining)
         D = EP_MUR + 0.03
@@ -856,8 +881,8 @@ def gable_hall(x0, x1, y0, y1, z0, eave, ridge, mat_wall, front_open, roof_mats,
         # triangle du pignon
         k = 0
         z = eave
-        while z < ridge - 0.05:
-            half = (y1 - y0) / 2 * (1 - (z - eave) / (ridge - eave))
+        while z < ridge - 0.05:                     # largeur prise en haut du cran : rien ne perce la tôle
+            half = (y1 - y0) / 2 * (1 - (min(z + 0.25, ridge) - eave) / (ridge - eave))
             for a, b in _subtract(ym - half, ym + half, [(o[0], o[1]) for o in ops if o[2] < z + 0.2 < o[3]]):
                 B.aabb(mw(gk), xg - 0.03 if inward < 0 else xg, xg if inward < 0 else xg + 0.03, a, b, z0 + z,
                        z0 + z + 0.25)
@@ -866,6 +891,9 @@ def gable_hall(x0, x1, y0, y1, z0, eave, ridge, mat_wall, front_open, roof_mats,
         for o in ops:
             if o[2] >= eave:
                 win_grid(wg, *o[:4], nx=2, ny=2)
+        so = -1 if inward < 0 else 1                     # côté extérieur du pignon
+        rives("x", xg + so * 0.03, xg + so * 0.06, y0, y1, z0 + eave, z0 + ridge)
+        rives("x", xg - so * 0.03, xg, y0, y1, z0 + eave, z0 + ridge)
     # volume intérieur sombre
     xi1 = int_x1 if int_x1 is not None else x1 - 0.3
     if x0 + int_off < xi1:
@@ -883,7 +911,45 @@ def gable_hall(x0, x1, y0, y1, z0, eave, ridge, mat_wall, front_open, roof_mats,
     ridge_cap(x0 - ov, xr1, ym, zr, math.atan(slope), roof_mats[0])
     for y in (yf, yb):
         B.aabb("bois_gris", x0 - ov, xr1, y - 0.03, y + 0.03, ze - 0.2, ze)
+    closoir(x0 - ov, xr1, y0, y1, z0, eave, ridge, ov)
     COLS_BOX.append((x0, x1, y0, y1, z0, z0 + ridge))
+
+
+def rives(axis, f0, f1, a0, a1, z_e, z_r, mat="bois_gris", h=0.3, dz=0.02):
+    """Planches de rive le long des deux rampants d'un triangle de pignon, juste sous la tôle : couvrent les crans
+    des planches du triangle (qui laissaient des jours en dents de scie). axis : normale du pignon ("x" ou "y") ;
+    f0, f1 : épaisseur le long de la normale ; a0, a1 : base du triangle le long du pignon."""
+    am = (a0 + a1) / 2
+    th = math.atan2(z_r - z_e, am - a0)
+    L = math.hypot(am - a0, z_r - z_e) + 0.12
+    zc = (z_e + z_r) / 2 - (h / 2 - dz) / math.cos(th)
+    for s, cm in ((1, (a0 + am) / 2), (-1, (am + a1) / 2)):
+        if axis == "x":
+            B.box(mat, ((f0 + f1) / 2, cm, zc), (abs(f1 - f0), L, h), Matrix.Rotation(s * th, 3, "X"))
+        else:
+            B.box(mat, (cm, (f0 + f1) / 2, zc), (L, abs(f1 - f0), h), Matrix.Rotation(-s * th, 3, "Y"))
+
+
+def closoir(xa, xb, y0, y1, z0, eave, ridge, ov=0.5):
+    """Sablière biaise sous la tôle, en haut des deux longs murs : ferme le jour entre le haut du mur (et de son
+    doublage) et la couverture, par où la lumière filait dans les intérieurs."""
+    ze = z0 + eave - 0.25
+    slope = (ridge - eave + 0.25) / ((y1 - y0) / 2 + ov)
+    th = math.atan(slope)
+    for yw, s in ((y0, 1), (y1, -1)):
+        yc = yw + s * 0.17
+        ztop = ze + slope * (0.17 + ov) - 0.025
+        B.box("bois_gris", ((xa + xb) / 2, yc, ztop - 0.06 / math.cos(th)), (xb - xa, 0.62, 0.12),
+              Matrix.Rotation(s * th, 3, "X"))
+
+
+def etabli(x0, x1, y0, y1, zb, mat="bois_gris"):
+    """Établi de planches sur quatre pieds, avec une tablette basse."""
+    B.aabb(mat, x0, x1, y0, y1, zb + 0.85, zb + 0.95)
+    B.aabb(mat, x0 + 0.1, x1 - 0.1, y0 + 0.08, y1 - 0.08, zb + 0.25, zb + 0.29)
+    for x in (x0 + 0.12, x1 - 0.12):
+        for y in (y0 + 0.1, y1 - 0.1):
+            B.aabb(mat, x - 0.05, x + 0.05, y - 0.05, y + 0.05, zb, zb + 0.85)
 
 
 COLS_BOX = []
@@ -922,7 +988,7 @@ PLACED_SHEETS = []
 # ----------------------------------------------------------------------------
 def in_deck(x, y):
     return ((XQ0 <= x <= XQ1 and 0 <= y <= Y0) or (XA0 - 0.2 <= x <= XR1 + 0.2 and Y0 <= y <= Y1)
-            or (XQ0 <= x <= XA0 and Y0 <= y <= 13.6) or (XR1 <= x <= XQ1 and Y0 <= y <= 17.8))
+            or (XQ0 <= x <= XA0 and Y0 <= y <= 14.8) or (XR1 <= x <= XQ1 and Y0 <= y <= 17.8))
 
 
 PILES = []                   # (x, y, z du pied, côté) pour les balanes
@@ -1114,29 +1180,33 @@ def build_pier():
                 xbrace((xa, y), (xb, y), zlo, zcap - 0.45, Vector((0, -0.24 if y < 1 else 0.24, 0)))
     # longrines (le long de y) sous le platelage et solives
     for x in xs:
-        for y0, y1 in ((0.0, Y0), (Y0, 13.6) if x < XA0 else (Y0, 17.8) if x > XR1 else (Y0, Y1)):
+        for y0, y1 in ((0.0, Y0), (Y0, 14.8) if x < XA0 else (Y0, 17.8) if x > XR1 else (Y0, Y1)):
             if in_deck(x, (y0 + y1) / 2) and not in_ramp(x, (y0 + y1) / 2):
                 B.aabb("pieu", x - 0.11, x + 0.11, y0, y1, zcap + 0.26, ZD - 0.08)
     B.aabb("pieu", XQ0 - 0.05, RAMP_ZONE[0], -0.18, 0.0, ZD - 0.5, ZD - 0.02)                 # lisse de rive
     x = XQ0
     while x < XQ1:
         w = random.uniform(0.2, 0.28)
-        for y0, y1 in ((0.0, Y0 + 0.2), (Y0, 13.6) if x < XA0 else (Y0, 17.8) if x > XR1 else (None, None)):
+        for y0, y1 in ((0.0, Y0 + 0.2), (Y0, 14.8) if x < XA0 else (Y0, 17.8) if x > XR1 else (None, None)):
             if y0 is None or random.random() < 0.015:
                 continue
             if in_ramp(x + w / 2, 1.0) and y0 < 1:
                 y0 = RAMP_ZONE[3] + random.uniform(-0.3, 0.4)
             if in_deck(x + w / 2, (y0 + y1) / 2):
-                B.box("bois_quai", (x + w / 2, (y0 + y1) / 2 + random.gauss(0, 0.05), ZD - 0.04 + random.gauss(0, 0.008)),
-                      (w - 0.012, y1 - y0, 0.08), Matrix.Rotation(random.gauss(0, 0.003), 3, "Z"))
+                dy, dz, rz = random.gauss(0, 0.05), random.gauss(0, 0.008), random.gauss(0, 0.003)
+                trous = [(PLAN_Y - 0.45, PLAN_Y + 0.45) for a, b in TRAPPES if a - 0.02 < x + w / 2 < b + 0.02]
+                for ya, yb in _subtract(y0, y1, trous):     # trappes de visite : planches coupées
+                    B.box("bois_quai", (x + w / 2, (ya + yb) / 2 + (dy if not trous else 0), ZD - 0.04 + dz),
+                          (w - 0.012, yb - ya, 0.08), Matrix.Rotation(rz, 3, "Z"))
         x += w
     # plancher sous les halles, crevé sous l'effondrement (on voit la vase en dessous, vue de dessus)
     B.aabb(IA_MATS.get("int_sol", "bois_quai"), XA0, COLLAPSE_X0, Y0, Y1, ZD - 0.12, ZD)
     B.aabb("bois_quai", XB0 - 0.3, XR1, Y0, Y1, ZD - 0.12, ZD)
     B.aabb("bois_quai", COLLAPSE_X0, XB0 - 0.3, Y0, Y1, ZD - 0.12, ZD)          # plancher de la partie C
     rail2((XQ0, 0.05), (RAMP_ZONE[0], 0.05), ZD)
-    rail2((XQ0 + 0.05, 0.0), (XQ0 + 0.05, 13.6), ZD)
-    rail2((XQ1 - 0.05, RAMP_ZONE[3]), (XQ1 - 0.05, 17.8), ZD)
+    rail2((XQ0 + 0.05, 0.0), (XQ0 + 0.05, PLAN_Y - LARG_VOIE / 2 - 0.05), ZD)      # ouvert sur le pont
+    rail2((XQ1 - 0.05, RAMP_ZONE[3]), (XQ1 - 0.05, PLAN_Y - LARG_VOIE / 2 - 0.05), ZD)   # ouvert sur la cale
+    rail2((XQ1 - 0.05, PLAN_Y + LARG_VOIE / 2 + 0.05), (XQ1 - 0.05, 17.8), ZD)
     rail2((XR1 + 0.2, 17.8), (XQ1, 17.8), ZD)
 
 
@@ -1197,7 +1267,7 @@ def walkway(pts, width=1.9, rails=True, step_piles=3.0, mat="bois_passerelle", g
 def build_walkways():
     zb = P_ZB                       # niveau de la pension
     # quai -> pension (escalier puis passerelle)
-    walkway([(-39.0, 13.4, ZD), (-39.0, 19.0, ZD + 0.5), (-39.0, YG0 - 0.1, zb)], 1.8)
+    walkway([(-39.0, 14.6, ZD), (-39.0, 19.0, ZD + 0.5), (-39.0, YG0 - 0.1, zb)], 1.8)
     # pension -> rive gauche
     walkway([(PX0 - 0.4, 25.6, zb), (-50.0, 25.4, zb), (-60.0, 24.8, H(-60, 24.8) + 0.6)], 1.6)
     # quai avant gauche -> rivage
@@ -1317,11 +1387,14 @@ def build_halls():
         brace((xx, Y0 + 0.2, zb + EAVE - 0.3), (xx, (Y0 + Y1) / 2, zb + RIDGE - 0.5), "bois_gris", 0.18)
         brace((xx, Y1 - 0.2, zb + EAVE - 0.3), (xx, (Y0 + Y1) / 2, zb + RIDGE - 0.5), "bois_gris", 0.18)
         B.aabb("bois_gris", xx - 0.1, xx + 0.1, Y0 + 0.2, Y1 - 0.2, zb + EAVE - 0.4, zb + EAVE - 0.2)
-    B.aabb("bois_gris", XA0 + 2.0, XA0 + 6.0, Y0 + 6.5, Y0 + 7.4, zb + 0.85, zb + 0.95)
-    for k in range(18):
-        p0 = Vector((random.uniform(XA0 + 0.6, XA0 + 9.5), random.uniform(Y0 + 0.8, Y1 - 0.8), zb + 0.08))
-        plank_brace(p0, p0 + Vector((random.uniform(-2, 2), random.uniform(-2, 2), random.uniform(0.0, 0.5))), Vector((0, 0, 0)),
-                    "bois_gris", 0.05, 0.18)
+    etabli(XA0 + 2.0, XA0 + 6.0, Y0 + 1.3, Y0 + 2.2, zb)           # établi le long du mur sud (hors de la voie)
+    for k in range(18):                                   # planches tombées, de part et d'autre de la voie
+        ya, yb = (Y0 + 0.8, VOIE[0] - 0.4) if k % 3 else (VOIE[1] + 0.4, Y1 - 0.8)
+        p0 = Vector((random.uniform(XA0 + 0.6, XA0 + 9.5), random.uniform(ya, yb), zb + 0.08))
+        p1 = p0 + Vector((random.uniform(-2, 2), random.uniform(-2, 2), random.uniform(0.0, 0.5)))
+        p1.y = min(max(p1.y, ya), yb)
+        p1.x = max(p1.x, XA0 + 0.5)                       # ne traverse pas le pignon
+        plank_brace(p0, p1, Vector((0, 0, 0)), "bois_gris", 0.05, 0.18)
     # --- halle B
     fb = [(xm(993), xm(1063), 0.02, 2.4, "door_open"),          # grande porte ouverte : sortie sur le quai (xm(1097), xm(1115), *lo, "win", 1, 3),
           (xm(1140), xm(1163), *lo, "win", 2, 3), (xm(1210), xm(1228), *lo, "win", 1, 3),
@@ -1336,7 +1409,7 @@ def build_halls():
         mats_b = "rouge"
     roof_b = [IA_MATS["b_toiture"]] if "b_toiture" in IA_MATS else ["toit_rouille", "toit_mixte"]
     gable_hall(XB0, XB1, Y0, Y1, zb, EAVE, RIDGE + 0.1, mats_b, fb, roof_b,
-               gable_w="skip", gable_e="skip", missing=0.025, back_open=back, int_off=99.0, lining="int_planches",
+               gable_w="skip", gable_e="skip", missing=0.0 if "b_toiture" in IA_MATS else 0.025, back_open=back, int_off=99.0, lining="int_planches",
                lining_x=(XB0 + 0.05, XB1 - EP_MUR - 0.12))
     cloison_b_r(zb)
     # --- bâtiment de droite : pignon face à l'eau, toit de tôle grise
@@ -1355,28 +1428,36 @@ def build_halls():
     ym = (XR0 + XR1) / 2
     z = eave_r
     while z < ridge_r - 0.05:
-        half = (XR1 - XR0) / 2 * (1 - (z - eave_r) / (ridge_r - eave_r))
+        half = (XR1 - XR0) / 2 * (1 - (min(z + 0.12, ridge_r) - eave_r) / (ridge_r - eave_r)) - 0.06
         for a, b in _subtract(ym - half, ym + half, [(32.5, 33.4)] if 8.95 < z + 0.12 < 9.85 else []):
             B.aabb(m_rs, a, b, Y0 - 0.03, Y0, zb + z, zb + z + 0.12)
             B.aabb("int_planches_r", a + 0.05, b - 0.05, Y0 + EP_MUR, Y0 + EP_MUR + 0.03, zb + z, zb + z + 0.12)
         z += 0.12
+    rives("y", Y0 - 0.06, Y0 - 0.03, XR0, XR1, zb + eave_r, zb + ridge_r, h=0.24, dz=-0.05)
+    rives("y", Y0 + EP_MUR + 0.03, Y0 + EP_MUR + 0.06, XR0, XR1, zb + eave_r, zb + ridge_r, h=0.24, dz=-0.05)
     win_grid(wfx, *fr[1], nx=2, ny=2)
     we = Wall((XR1, 0, zb), "y", inward=1)
-    ope = [(7.2, 10.0, 3.8, 6.05), (11.6, 14.9, 3.8, 6.05), (9.0, 10.45, 0.02, 2.3)]
+    ope = [(7.2, 10.0, 3.8, 6.05), (11.6, 14.9, 3.8, 6.05), (PLAN_Y - 2.0, PLAN_Y + 2.0, 0.02, 2.8)]
     board_batten(we, Y0, YR1, 0.0, eave_r, m_re, ope)
     doublage(we, Y0 + D, YR1 - D, 0.0, eave_r, "int_planches_r", ope, caps=(False, False))
     win_grid(we, 7.2, 10.0, 3.8, 6.05, nx=6, ny=4)
     win_grid(we, 11.6, 14.9, 3.8, 6.05, nx=7, ny=4, broken=0.4)
-    open_door(we, 9.0, 10.45, 0.02, 2.3, mat=m_re if m_re != "rouge" else "bois_gris", angle=2.0)   # sortie côté rampe
+    porte_coulissante_est(zb)                          # sortie des véhicules vers la cale
     wbk = Wall((0, YR1, zb), "x", inward=-1)
     board_batten(wbk, XR0, XR1, 0.0, eave_r, "rouge")
     doublage(wbk, XR0 + 0.05, XR1 - D, 0.0, eave_r, "int_planches_r", caps=(False, True))
     z = eave_r                                         # triangle du pignon nord (fermait mal sous le toit)
     while z < ridge_r - 0.05:
-        half = (XR1 - XR0) / 2 * (1 - (z - eave_r) / (ridge_r - eave_r))
+        half = (XR1 - XR0) / 2 * (1 - (min(z + 0.12, ridge_r) - eave_r) / (ridge_r - eave_r)) - 0.06
         B.aabb("rouge", ym - half, ym + half, YR1, YR1 + 0.03, zb + z, zb + z + 0.12)
         B.aabb("int_planches_r", ym - half + 0.05, ym + half - 0.05, YR1 - EP_MUR - 0.03, YR1 - EP_MUR, zb + z, zb + z + 0.12)
         z += 0.12
+    for xc, sx in ((XR1, -1), (XR0 + 0.05, 1)):        # poteaux d'angle
+        for yc, sy in ((Y0, 1), (YR1, -1)):
+            B.aabb("bois_gris", min(xc, xc + sx * (EP_MUR + 0.06)), max(xc, xc + sx * (EP_MUR + 0.06)),
+                   min(yc, yc + sy * (EP_MUR + 0.06)), max(yc, yc + sy * (EP_MUR + 0.06)), zb, zb + eave_r)
+    rives("y", YR1 + 0.03, YR1 + 0.06, XR0, XR1, zb + eave_r, zb + ridge_r, h=0.24, dz=-0.05)
+    rives("y", YR1 - EP_MUR - 0.06, YR1 - EP_MUR - 0.03, XR0, XR1, zb + eave_r, zb + ridge_r, h=0.24, dz=-0.05)
     ov = 0.45
     xm_ = (XR0 + XR1) / 2
     for (pa, pb, pc, pd) in (((XR0 - ov, Y0 - ov, zb + eave_r - 0.2), (XR0 - ov, YR1 + ov, zb + eave_r - 0.2),
@@ -1388,6 +1469,10 @@ def build_halls():
     for sgn in (-1, 1):
         brace((xm_ + sgn * (XR1 - XR0) / 2 + sgn * ov, Y0 - ov, zb + eave_r - 0.2), (xm_, Y0 - ov, zb + ridge_r + 0.02),
               "cadre_blanc", 0.12)
+    sl = (ridge_r - eave_r + 0.2) / ((XR1 - XR0) / 2 + ov)            # closoir sous la tôle, mur est
+    ztop = zb + eave_r - 0.2 + sl * (0.17 + ov) - 0.025
+    B.box("bois_gris", (XR1 - 0.17, (Y0 + YR1) / 2, ztop - 0.06 / math.cos(math.atan(sl))), (0.62, YR1 - Y0 + 2 * ov, 0.12),
+          Matrix.Rotation(math.atan(sl), 3, "Y"))
     # --- lanterneau / édicule sur la halle B, côté arrière
     sx0, sx1, sy0, sy1 = 24.4, 30.5, 16.0, 21.0
     for (x0, x1, y0, y1) in ((sx0, sx1, sy0, sy0 + 0.03), (sx0, sx1, sy1 - 0.03, sy1), (sx0, sx0 + 0.03, sy0, sy1),
@@ -1406,20 +1491,24 @@ def cloison_b_r(zb):
     grande baie de passage (on traverse la halle B pour ressortir par le bâtiment de la cheminée)."""
     xp = XB1 - 0.05                                     # parement côté cheminée ; l'autre à EP_MUR vers la halle
     wc = Wall((xp, 0, zb), "y", inward=1)
-    baie = [(9.6, 12.4, 0.02, 3.2)]
+    baie = [(PLAN_Y - 2.0, PLAN_Y + 2.0, 0.02, 4.0)]      # passage des véhicules, dans le plan de jeu
     plank_wall(wc, Y0, Y1, 0.0, EAVE, "int_planches_r", baie, plank=0.26, gap=0.004, thick=0.025)
     doublage(wc, Y0 + 0.05, Y1 - 0.05, 0.0, EAVE, "int_planches", baie, caps=(True, True))
     ym = (Y0 + Y1) / 2
     ridge = RIDGE + 0.1
     z = EAVE
     while z < ridge - 0.05:                               # triangle jusqu'au faîtage, deux parements
-        half = (Y1 - Y0) / 2 * (1 - (z - EAVE) / (ridge - EAVE)) + 0.3
+        half = (Y1 - Y0) / 2 * (1 - (min(z + 0.2, ridge) - EAVE) / (ridge - EAVE))
         B.aabb("int_planches_r" if z < 8.8 else "rouge", xp - 0.03, xp, ym - half, ym + half, zb + z, zb + z + 0.2)
         B.aabb("int_planches", xp - EP_MUR - 0.03, xp - EP_MUR, ym - half, ym + half, zb + z, zb + z + 0.2)
         z += 0.2
-    post(xp - EP_MUR / 2, 9.45, zb, zb + 3.4, "bois_gris", 0.2)    # poteaux de la baie, linteau
-    post(xp - EP_MUR / 2, 12.55, zb, zb + 3.4, "bois_gris", 0.2)
-    B.aabb("bois_gris", xp - EP_MUR - 0.06, xp + 0.03, 9.3, 12.7, zb + 3.2, zb + 3.5)
+    rives("x", xp, xp + 0.03, Y0, Y1, zb + EAVE, zb + ridge, dz=0.0)
+    rives("x", xp - EP_MUR - 0.06, xp - EP_MUR - 0.03, Y0, Y1, zb + EAVE, zb + ridge, dz=0.0)
+    for yy in (PLAN_Y - 2.12, PLAN_Y + 2.12):            # poteaux de la baie, linteau, aisseliers
+        post(xp - EP_MUR / 2, yy, zb, zb + 4.3, "bois_gris", 0.22)
+        sg = 1 if yy < PLAN_Y else -1
+        brace((xp - EP_MUR / 2, yy, zb + 3.3), (xp - EP_MUR / 2, yy + sg * 0.75, zb + 4.02), "bois_gris", 0.12)
+    B.aabb("bois_gris", xp - EP_MUR - 0.06, xp + 0.03, PLAN_Y - 2.3, PLAN_Y + 2.3, zb + 4.0, zb + 4.32)
 
 
 def barn_doors(xg, zb, mat="rouge"):
@@ -1491,6 +1580,7 @@ def build_collapsed():
                 mats, 0.0)
     for y in (yf, yb):
         B.aabb("bois_gris", XC0, xe1, y - 0.03, y + 0.03, ze - 0.2, ze)
+    closoir(XC0, xe1, Y0, Y1, zb, EAVE, RIDGE, ov)
     # --- charpente visible par le trou
     def roof_z(y):
         return zb + EAVE - 0.1 + (RIDGE - EAVE) * (1 - abs(y - ym) / (ym - Y0)) - 0.12
@@ -1499,8 +1589,19 @@ def build_collapsed():
     end_truss(-1.0, zb, RIDGE)
     end_truss(XB0 + 0.15, zb, RIDGE + 0.1)
     zrb = zb + RIDGE - 0.3
-    brace((XC0 - 0.2, ym, zrb), (-3.8, ym, zrb - 0.25), "bois_gris", 0.22)            # faîtage un peu affaissé
-    brace((-3.8, ym, zrb - 0.25), (XB0 + 0.3, ym, zrb), "bois_gris", 0.22)
+    # faîtage rompu au-dessus du trou (dans le plan de jeu : on passe entre les deux bouts) ; le morceau du milieu
+    # est tombé côté nord, hors de la voie
+    brace((XC0 - 0.2, ym, zrb), (hx0 + 0.55, ym + 0.03, zrb - 0.14), "bois_gris", 0.22)
+    brace((hx1 - 0.5, ym - 0.03, zrb - 0.1), (XB0 + 0.3, ym, zrb), "bois_gris", 0.22)
+    for xe, sg in ((hx0 + 0.55, 1), (hx1 - 0.5, -1)):          # bouts éclatés
+        for k in range(3):
+            B.box("bois_gris", (xe + sg * rnd.uniform(0.02, 0.12), ym + rnd.uniform(-0.07, 0.07), zrb - 0.12 + rnd.uniform(-0.06, 0.06)),
+                  (rnd.uniform(0.15, 0.35), 0.05, 0.06), Matrix.Rotation(rnd.uniform(-0.4, 0.4), 3, "Y"))
+    brace((hx0 + 0.3, VOIE[1] + 1.6, zb + 0.13), (hx1 - 0.2, VOIE[1] + 2.9, zb + 0.13), "bois_gris", 0.22)
+    # échelle clouée sur la ferme rompue (entrait puis poinçon) : du plancher jusqu'au-dessus du faîtage
+    echelle(-3.8 + 0.155, zb, zb + RIDGE + 0.5, "bois_gris")
+    for zz in (zb + EAVE - 0.22, zb + EAVE + 1.6, zb + EAVE + 3.4):
+        B.aabb("bois_gris", -3.71, -3.59, PLAN_Y - 0.33, PLAN_Y + 0.33, zz - 0.07, zz + 0.07)     # tasseaux cloués
     for j, f in enumerate((0.2, 0.42, 0.64, 0.86)):           # pannes du pan sud, dans le trou
         y = ym - (ym - Y0) * (1 - f)
         z = roof_z(y)
@@ -1508,14 +1609,14 @@ def build_collapsed():
             brace((hx0 - 0.3, y, z), (-3.9, y + 0.1, z - 1.3), "bois_gris", 0.13)
             brace((hx1 + 0.3, y, z), (-3.6, y - 0.1, z - 0.9), "bois_gris", 0.13)
         elif j == 2:                                          # décrochée d'un côté, l'autre bout au sol
-            brace((hx1 + 0.3, y, z), (hx0 + 0.6, y + 1.6, zb + 0.12), "bois_gris", 0.13)
+            brace((hx1 + 0.3, y, z), (hx0 + 0.6, min(y + 1.6, VOIE[0] - 0.1), zb + 0.12), "bois_gris", 0.13)
         else:
             brace((hx0 - 0.3, y, z), (hx1 + 0.3, y, z), "bois_gris", 0.13)
     for f in (0.62, 0.84):                                    # pannes du haut du pan nord
         y = ym + (ym - Y0) * (1 - f)
         brace((hx0 - 0.3, y, roof_z(y)), (hx1 + 0.3, y, roof_z(y)), "bois_gris", 0.13)
-    for x in (-5.3, -2.4):                                    # deux chevrons encore cloués
-        brace((x, Y0 + 0.1, zb + EAVE - 0.05), (x, ym - 0.4, roof_z(ym - 0.4) + 0.08), "bois_gris", 0.1)
+    for x in (-5.3, -2.4):                                    # deux chevrons encore cloués (le haut est parti)
+        brace((x, Y0 + 0.1, zb + EAVE - 0.05), (x, ym - 1.3, roof_z(ym - 1.3) + 0.08), "bois_gris", 0.1)
     # --- bords du trou : tôles pliées qui pendent
     for k, (x, side) in enumerate(((hx0 + 0.1, 1), (hx1 - 0.9, -1), (hx0 + 1.0, 1))):
         y = ym - (ym - Y0) * rnd.uniform(0.25, 0.7)
@@ -1524,13 +1625,15 @@ def build_collapsed():
         corrugated(f"tole_bord_trou_{k}", p0, p0 + Vector((0.84, 0, 0)), p0 + d, p0 + d + Vector((0.84, 0, 0.05)),
                    "tole_rouille_forte", sag=0.08)
     # --- les tôles tombées, sous le trou
-    for k in range(9):
+    for k in range(9):                                        # de part et d'autre de la voie (plan de jeu libre)
         x = rnd.uniform(hx0 - 0.5, hx1 + 0.5)
-        y = rnd.uniform(Y0 + 1.0, ym + 1.5)
         ang = rnd.choice((0.0, math.pi / 2)) + rnd.gauss(0, 0.3)
         u = Vector((math.cos(ang), math.sin(ang), 0))
         v = Vector((-math.sin(ang), math.cos(ang), 0))
         L = rnd.uniform(1.8, 2.8)
+        ext = abs(v.y) * L / 2 + abs(u.y) * 0.42 + 0.1
+        y = (rnd.uniform(Y0 + 0.4 + ext, VOIE[0] - ext) if k % 3 != 2 else
+             rnd.uniform(VOIE[1] + ext, Y1 - 0.4 - ext))
         c = Vector((x, y, zb + 0.03 + 0.02 * (k % 4)))
         p00, p10 = c - v * L / 2 - u * 0.42, c - v * L / 2 + u * 0.42
         p01, p11 = c + v * L / 2 - u * 0.42, c + v * L / 2 + u * 0.42
@@ -1545,8 +1648,300 @@ def build_collapsed():
         corrugated(f"tole_appuyee_{k}", foot, foot + Vector((0.84, 0, 0)), top, top + Vector((0.84, 0, 0)),
                    "tole_rouille_forte", sag=0.05)
     for k in range(4):                                        # quelques bouts de bois
-        B.box("bois_gris", (rnd.uniform(hx0, hx1), rnd.uniform(Y0 + 1.5, ym + 2.0), zb + 0.07),
+        B.box("bois_gris", (rnd.uniform(hx0, hx1), rnd.uniform(Y0 + 1.5, VOIE[0] - 1.2), zb + 0.07),
               (0.12, rnd.uniform(0.9, 2.2), 0.1), Matrix.Rotation(rnd.uniform(0, 6.3), 3, "Z"))
+
+
+# ----------------------------------------------------------------------------
+# Parcours de jeu (coupe A) : pont, cale, porche, auvent, échelles de profil, trappes, passerelle sous le quai
+# ----------------------------------------------------------------------------
+def echelle(x, z0, z1, mat="bois_gris", y=None, larg=0.46, pas=0.3, fer=False):
+    """Échelle de profil : montants à y ± larg/2, barreaux le long de y. La caméra la voit de côté ; on y grimpe
+    sans quitter le plan de jeu (jamais d'échelle face à la caméra)."""
+    y = PLAN_Y if y is None else y
+    d, t = (0.07, 0.025) if fer else (0.1, 0.065)
+    for s in (-1, 1):
+        B.aabb(mat, x - d / 2, x + d / 2, y + s * larg / 2 - t / 2, y + s * larg / 2 + t / 2, z0, z1)
+    z = z0 + pas * 0.9
+    while z < z1 - 0.25:
+        if fer:
+            B.cyl(mat, (x, y, z), 0.016, larg, Matrix.Rotation(math.pi / 2, 3, "X"), seg=6)
+        else:
+            B.aabb(mat, x - 0.035, x + 0.035, y - larg / 2 - 0.02, y + larg / 2 + 0.02, z - 0.025, z + 0.025)
+        z += pas
+
+
+def crinoline(x, z0, z1, cote=1, y=None, larg=0.46, r=0.36, mat="fer"):
+    """Crinoline (cage de protection) d'une échelle de fer : arceaux tous les 0,9 m, cinq lisses verticales."""
+    y = PLAN_Y if y is None else y
+    c = Vector((x + cote * r, y))
+    R = math.hypot(r, larg / 2)
+    a0 = math.atan2(larg / 2, -cote * r)
+    a1 = math.atan2(-larg / 2, -cote * r)
+    span = -((a0 - a1) % (2 * math.pi)) if cote > 0 else (a1 - a0) % (2 * math.pi)     # par le côté opposé au mur
+    pts = [c + R * Vector((math.cos(a0 + span * k / 8), math.sin(a0 + span * k / 8))) for k in range(9)]
+    z = z0
+    while z <= z1 + 0.01:
+        for p, q in zip(pts, pts[1:]):
+            brace((p.x, p.y, z), (q.x, q.y, z), mat, 0.035)
+        z += 0.9
+    for k in (1, 3, 4, 5, 7):
+        p = pts[k]
+        B.aabb(mat, p.x - 0.02, p.x + 0.02, p.y - 0.02, p.y + 0.02, z0, z1)
+
+
+def pattes(x_mur, x, zs, y=None, larg=0.46, mat="fer"):
+    """Pattes de fixation d'une échelle de fer au mur."""
+    y = PLAN_Y if y is None else y
+    a, b = min(x_mur, x), max(x_mur, x)
+    for z in zs:
+        for s in (-1, 1):
+            B.aabb(mat, a, b, y + s * larg / 2 - 0.015, y + s * larg / 2 + 0.015, z - 0.03, z + 0.03)
+
+
+def porche_ouest(zb):
+    """Porche sur la grande porte du pignon ouest : deux poteaux hors de la voie, sablière, chevrons, tôle. Une
+    échelle de bois monte du quai au porche ; une échelle de fer fixée au pignon monte du porche au faîtage."""
+    x1 = XA0 - 0.04
+    x0 = XA0 - 1.65
+    ya, yb = PLAN_Y - 2.65, PLAN_Y + 2.65
+    zw, zo = zb + 5.62, zb + 5.38                       # dessus de la charpente au mur / au bord
+    for y in (ya + 0.12, yb - 0.12):
+        post(x0 + 0.1, y, zb, zo - 0.22, "bois_gris", 0.2)
+        brace((x0 + 0.1, y, zo - 1.0), (x0 + 0.1, y + (0.75 if y < PLAN_Y else -0.75), zo - 0.3), "bois_gris", 0.1)
+        B.aabb("fer", x0 + 0.0, x0 + 0.2, y - 0.12, y + 0.12, zb, zb + 0.05)         # sabot
+    B.aabb("bois_gris", x0, x0 + 0.2, ya, yb, zo - 0.44, zo - 0.2)                # sablière
+    B.aabb("bois_gris", x1 - 0.14, x1, ya, yb, zw - 0.3, zw - 0.1)                # lambourde contre le pignon
+    for y in (ya + 0.1, PLAN_Y - 1.3, PLAN_Y, PLAN_Y + 1.3, yb - 0.1):          # chevrons
+        brace((x0 - 0.15, y, zo - 0.13), (x1, y, zw - 0.05), "bois_gris", 0.1)
+    roof_sheets((x0 - 0.2, yb + 0.15, zo), (x0 - 0.2, ya - 0.15, zo), (x1, yb + 0.15, zw), (x1, ya - 0.15, zw),
+                ["toit_rouille", "toit_mixte"], 0.0)
+    B.aabb("bois_gris", x0 - 0.25, x0 - 0.19, ya - 0.15, yb + 0.15, zo - 0.16, zo + 0.04)   # planche de rive
+    echelle(x0 - 0.31, zb, zo + 1.0, "bois_gris")                                  # quai -> porche
+    xl = XA0 - 0.75                                                                 # porche -> faîtage
+    zp = zo + (zw - zo) * (xl - (x0 - 0.2)) / (x1 - (x0 - 0.2)) + 0.03
+    echelle(xl, zp, zb + RIDGE + 1.0, "fer", fer=True)
+    pattes(XA0 - 0.03, xl, (zb + 7.0, zb + 8.6, zb + 10.4, zb + 11.0))
+
+
+def porte_coulissante_est(zb):
+    """Façade est de la chaufferie : porte coulissante de 4 m (sortie des véhicules vers la cale), poussée sur le
+    côté (le vantail cache l'ancienne porte peinte) ; auvent assez bas pour qu'on y saute depuis le quai, d'où
+    part l'échelle à crinoline qui monte au toit."""
+    x = XR1
+    ya, yb = PLAN_Y - 2.0, PLAN_Y + 2.0
+    v0, v1 = ya - 4.05, ya + 0.1                        # vantail ouvert
+    u = v0
+    while u < v1 - 0.01:
+        B.aabb("bois_gris", x + 0.07, x + 0.11, u + 0.004, u + 0.196, zb + 0.05, zb + 2.84)
+        u += 0.2
+    for zz in (zb + 0.35, zb + 1.45, zb + 2.55):
+        B.aabb("bois_gris", x + 0.11, x + 0.16, v0 + 0.05, v1 - 0.05, zz - 0.08, zz + 0.08)
+    L = math.hypot(v1 - v0 - 0.3, 2.2)
+    B.box("bois_gris", (x + 0.135, (v0 + v1) / 2, zb + 1.45), (0.04, L, 0.15),
+          Matrix.Rotation(math.atan2(2.2, v1 - v0 - 0.3), 3, "X"))
+    B.aabb("fer", x + 0.02, x + 0.17, v0 - 0.2, yb + 0.25, zb + 2.86, zb + 2.93)   # rail
+    for uu in (v0 + 0.45, v1 - 0.45):                                              # galets
+        B.cyl("fer", (x + 0.09, uu, zb + 2.895), 0.07, 0.05, Matrix.Rotation(math.pi / 2, 3, "Y"), seg=10)
+    B.aabb("fer", x + 0.12, x + 0.2, v0 + 0.1, v0 + 0.22, zb, zb + 0.16)            # butée
+    # auvent sur la porte : chevrons, tôle, tirants de fer accrochés au mur entre les fenêtres
+    a, b = ya - 0.35, yb + 0.75
+    zw, zo = zb + 3.12, zb + 2.99
+    B.aabb("bois_gris", x, x + 0.12, a, b, zw - 0.17, zw - 0.02)                  # lambourde, au-dessus du rail
+    for y in (a + 0.08, PLAN_Y - 0.9, PLAN_Y, PLAN_Y + 0.9, b - 0.08):
+        brace((x, y, zw - 0.06), (x + 1.08, y, zo - 0.08), "bois_gris", 0.09)
+    B.aabb("bois_gris", x + 1.06, x + 1.12, a - 0.05, b + 0.05, zo - 0.16, zo + 0.03)   # planche de rive
+    roof_sheets((x + 1.15, b + 0.05, zo), (x + 1.15, a - 0.05, zo), (x, b + 0.05, zw), (x, a - 0.05, zw),
+                ["toit_rouille"], 0.0)
+    for y in (a + 0.08, b - 0.08):
+        brace((x + 1.06, y, zo - 0.02), (x + 0.02, y, zb + 4.6), "fer", 0.03)
+    # échelle à crinoline : de l'auvent (3,1 m) au toit, 1,1 m au-dessus de la rive
+    xl = x + 0.65
+    zp = zw + (zo - zw) * 0.65 / 1.15 + 0.04
+    zt = zb + 8.8 + 1.1
+    echelle(xl, zp, zt, "fer", fer=True)
+    crinoline(xl, zp + 2.2, zt - 0.1, cote=1)
+    pattes(x - 0.02, xl, (zb + 3.4, zb + 6.6, zb + 8.3))
+
+
+def pont_chevalets():
+    """Pont sur chevalets (accès ouest, dans le plan de jeu), à plat au niveau du quai : palées de quatre pieux,
+    chapeaux, croix dans les travées extérieures seulement (le dessous reste libre dans le plan), cinq longerons,
+    platelage, chasse-roues, garde-corps, culée en caisson de bois."""
+    yb0, yb1 = PLAN_Y - LARG_VOIE / 2, PLAN_Y + LARG_VOIE / 2
+    zc = ZD - 0.68                                       # tête des pieux
+    rnd = random.Random(31)
+    xb = [XQ0 - 3.1 * k for k in range(1, 6)]           # quatre palées, la cinquième est la culée (PONT_X0)
+    ys = (PLAN_Y - 2.0, PLAN_Y - 0.8, PLAN_Y + 0.8, PLAN_Y + 2.0)
+    for i, x in enumerate(xb[:-1]):
+        for y in ys:
+            pile(x, y, zc, 0.15)
+        B.aabb("pieu", x - 0.17, x + 0.17, yb0 - 0.25, yb1 + 0.25, zc, zc + 0.3)        # chapeau
+        for y in ys:
+            bolt((x + 0.19, y, zc + 0.15), "X", 0.035)
+        zlo = max(H(x, ys[0]), H(x, ys[-1])) + 0.5
+        if zc - 0.5 - zlo > 1.2:
+            xbrace((x, ys[0]), (x, ys[1]), zlo, zc - 0.45, Vector((0.22, 0, 0)))
+            xbrace((x, ys[2]), (x, ys[3]), zlo, zc - 0.45, Vector((0.22, 0, 0)))
+        xn = xb[i + 1]
+        zlo2 = max(zlo, H(xn, ys[0]) + 0.5)
+        if i % 2 == 0 and i + 1 < len(xb) - 1 and zc - 0.5 - zlo2 > 1.2:
+            xbrace((x, ys[0]), (xn, ys[0]), zlo2, zc - 0.45, Vector((0, -0.22, 0)))
+            xbrace((x, ys[3]), (xn, ys[3]), zlo2, zc - 0.45, Vector((0, 0.22, 0)))
+    # chevêtre boulonné aux pieux de rive du quai, culée
+    B.aabb("pieu", XQ0 - 0.3, XQ0 + 0.02, yb0 - 0.2, yb1 + 0.2, zc, zc + 0.3)
+    xc = xb[-1]
+    zbas = H(xc, PLAN_Y) - 0.5
+    z = min(zbas, zc - 0.3)
+    while z < ZD - 0.08 - 0.05:                          # caisson : rondins couchés, face et murs en retour
+        h = min(0.3, ZD - 0.08 - z)
+        B.aabb("pieu", xc - 0.3, xc, yb0 - 0.4, yb1 + 0.4, z, z + h - 0.01)
+        for y in (yb0 - 0.4, yb1 + 0.1):
+            B.aabb("pieu", xc - 3.2, xc - 0.3, y, y + 0.3, z, z + h - 0.01)
+        z += h
+    for y in (yb0 - 0.25, yb1 + 0.25):
+        pile(xc + 0.1, y, ZD - 0.1, 0.16, extras=False)
+    # longerons, platelage, chasse-roues, garde-corps
+    for y in (yb0 + 0.3, PLAN_Y - 1.0, PLAN_Y, PLAN_Y + 1.0, yb1 - 0.3):
+        B.aabb("pieu", xc - 3.1, XQ0 - 0.02, y - 0.1, y + 0.1, ZD - 0.38, ZD - 0.08)
+    x = xc - 3.2
+    while x < XQ0 - 0.01:
+        w = min(rnd.uniform(0.22, 0.27), XQ0 - x)
+        B.box("bois_quai", (x + w / 2, PLAN_Y + rnd.gauss(0, 0.03), ZD - 0.04 + rnd.gauss(0, 0.005)),
+              (w - 0.012, LARG_VOIE + rnd.uniform(-0.05, 0.08), 0.08), Matrix.Rotation(rnd.gauss(0, 0.004), 3, "Z"))
+        x += w
+    for y, s in ((yb0 + 0.12, 1), (yb1 - 0.12, -1)):
+        B.aabb("bois_gris", xc - 3.2, XQ0, y - 0.11, y + 0.11, ZD + 0.06, ZD + 0.26)          # chasse-roue
+        xx = xc - 2.9
+        while xx < XQ0:
+            B.aabb("bois_gris", xx - 0.12, xx + 0.12, y - 0.1, y + 0.1, ZD, ZD + 0.06)        # cales
+            xx += 1.4
+        rail2((xc - 3.2, y - s * 0.08), (XQ0, y - s * 0.08), ZD + 0.2, step=3.1, missing=0.02)
+
+
+def cale_halage():
+    """Cale de halage (sortie est, dans le plan de jeu) : plan incliné à 15 % du quai jusqu'au banc de sable,
+    platelage sur longerons et palées, deux rails de halage encastrés, chasse-roues ; treuil en tête, hors de la
+    voie."""
+    a = math.atan(PENTE_CALE)
+    R = Matrix.Rotation(a, 3, "Y")
+    t = Vector((math.cos(a), 0, -math.sin(a)))           # le long de la pente
+    n = Vector((math.sin(a), 0, math.cos(a)))            # normale
+    yb0, yb1 = PLAN_Y - LARG_VOIE / 2, PLAN_Y + LARG_VOIE / 2
+    rnd = random.Random(37)
+    p0 = Vector((XQ1, PLAN_Y, ZD))
+    Ltot = (CALE_X1 - XQ1) / math.cos(a)
+
+    def zdeck(x):
+        return ZD - PENTE_CALE * (x - XQ1)
+    s = 0.0
+    while s < Ltot - 0.01:                               # platelage
+        w = min(rnd.uniform(0.22, 0.27), Ltot - s)
+        c = p0 + t * (s + w / 2) - n * 0.04
+        c.y += rnd.gauss(0, 0.03)
+        B.box("bois_quai", tuple(c), (w - 0.012, LARG_VOIE + rnd.uniform(-0.05, 0.08), 0.08),
+              R @ Matrix.Rotation(rnd.gauss(0, 0.004), 3, "Z"))
+        s += w
+    mid = p0 + t * (Ltot / 2)
+    for y in (yb0 + 0.3, PLAN_Y - 1.0, PLAN_Y, PLAN_Y + 1.0, yb1 - 0.3):           # longerons
+        c = mid - n * 0.23
+        B.box("pieu", (c.x, y, c.z), (Ltot + 0.3, 0.2, 0.3), R)
+    for y in (PLAN_Y - 1.1, PLAN_Y + 1.1):                                          # rails de halage
+        c = mid + n * 0.005
+        B.box("fer", (c.x, y, c.z), (Ltot, 0.07, 0.03), R)
+    for y in (yb0 + 0.12, yb1 - 0.12):                                              # chasse-roues
+        c = mid + n * 0.1
+        B.box("bois_gris", (c.x, y, c.z), (Ltot, 0.22, 0.2), R)
+    x = XQ1 + 1.6
+    while x < CALE_X1 - 0.5:                                                         # palées
+        zt = zdeck(x) - 0.38 - 0.3 * 1.0
+        if zt > 2.6 and zt - H(x, PLAN_Y) > 1.0:            # pieux (plus bas, la croûte de balanes passerait au travers)
+            for y in (PLAN_Y - 2.0, PLAN_Y - 0.8, PLAN_Y + 0.8, PLAN_Y + 2.0):
+                pile(x, y, zt, 0.15)
+            B.aabb("pieu", x - 0.17, x + 0.17, yb0 - 0.25, yb1 + 0.25, zt, zt + 0.32)
+            zlo = H(x, PLAN_Y) + 0.5
+            if zt - 0.5 - zlo > 1.2:
+                xbrace((x, PLAN_Y - 2.0), (x, PLAN_Y - 0.8), zlo, zt - 0.45, Vector((0.22, 0, 0)))
+                xbrace((x, PLAN_Y + 0.8), (x, PLAN_Y + 2.0), zlo, zt - 0.45, Vector((0.22, 0, 0)))
+        else:                                                    # potelets courts et chapeau, ou traverse sur le sable
+            zg = H(x, PLAN_Y) - 0.4
+            if zt - zg > 0.5:
+                for y in (PLAN_Y - 2.0, PLAN_Y - 0.8, PLAN_Y + 0.8, PLAN_Y + 2.0):
+                    B.aabb("pieu_v", x - 0.13, x + 0.13, y - 0.13, y + 0.13, zg, zt)
+                B.aabb("pieu", x - 0.17, x + 0.17, yb0 - 0.25, yb1 + 0.25, zt, zt + 0.32)
+            else:
+                B.aabb("pieu", x - 0.15, x + 0.15, yb0 - 0.15, yb1 + 0.15, min(zg, zt), zt + 0.32)
+        x += 3.4
+    B.aabb("pieu", CALE_X1 - 0.3, CALE_X1 + 0.1, yb0 - 0.2, yb1 + 0.2, H(CALE_X1, PLAN_Y) - 0.6, 1.0 - 0.05)   # seuil
+    # treuil en tête de cale, sur le quai est, hors de la voie
+    tx, ty = XR1 + 1.45, VOIE[1] + 2.0
+    for y in (ty - 0.85, ty + 0.85):
+        B.aabb("pieu", tx - 0.6, tx + 0.6, y - 0.12, y + 0.12, ZD, ZD + 0.14)           # semelles
+        B.box("pieu", (tx, y, ZD + 0.6), (0.9, 0.1, 1.0))                               # flasques
+    B.cyl("fer", (tx, ty, ZD + 0.82), 0.24, 1.6, Matrix.Rotation(math.pi / 2, 3, "X"), seg=14)     # tambour
+    B.cyl("pieu", (tx, ty, ZD + 0.82), 0.3, 1.2, Matrix.Rotation(math.pi / 2, 3, "X"), seg=14)     # câble enroulé
+    B.cyl("fer", (tx, ty + 0.98, ZD + 0.82), 0.5, 0.05, Matrix.Rotation(math.pi / 2, 3, "X"), seg=20)  # roue dentée
+    for y in (ty - 1.0, ty + 1.05):                                                    # manivelles
+        B.aabb("fer", tx - 0.03, tx + 0.03, y - 0.02, y + 0.02, ZD + 0.82, ZD + 1.25)
+        B.aabb("fer", tx - 0.03, tx + 0.03, y - 0.02, y + 0.22, ZD + 1.22, ZD + 1.27)
+
+
+def passerelle_sous_quai():
+    """Passerelle de visite sous le quai, à +4 m, entre les deux files de pieux qui encadrent le plan de jeu :
+    traverses boulonnées aux pieux, deux longerons, planches. On y descend par les trappes, et une échelle descend
+    à la plage à l'ouest, sous le pont."""
+    xs = [XQ0 + 0.3 + i * 3.5 for i in range(int((XQ1 - XQ0) / 3.5) + 1)]
+    ya, yb = 10.8, 14.3                                  # files de pieux
+    x0, x1 = XQ0 - 0.05, TRAPPES[1][1] + 0.45
+    rnd = random.Random(41)
+    for x in xs:
+        if not (in_deck(x, ya) and in_deck(x, yb)) or x > x1 + 0.5:
+            continue
+        B.aabb("pieu", x + 0.17, x + 0.37, ya - 0.2, yb + 0.2, Z_PASS - 0.44, Z_PASS - 0.16)
+        for y in (ya, yb):
+            bolt((x + 0.39, y, Z_PASS - 0.3), "X", 0.035)
+    for y in (PLAN_Y - 0.55, PLAN_Y + 0.55):
+        B.aabb("pieu", x0, x1, y - 0.09, y + 0.09, Z_PASS - 0.16, Z_PASS - 0.05)
+    x = x0
+    while x < x1 - 0.01:
+        w = min(rnd.uniform(0.22, 0.26), x1 - x)
+        B.box("bois_passerelle", (x + w / 2, PLAN_Y + rnd.gauss(0, 0.03), Z_PASS - 0.02),
+              (w - 0.02, 1.4, 0.06), Matrix.Rotation(rnd.gauss(0, 0.01), 3, "Z"))
+        x += w
+    # trappes de visite : chevêtres, couvercle rabattu à plat sur le quai, échelle jusqu'à la passerelle
+    for a, b in TRAPPES:
+        for y in (PLAN_Y - 0.5, PLAN_Y + 0.5):
+            B.aabb("pieu", a - 0.1, b + 0.1, y - 0.06, y + 0.06, ZD - 0.32, ZD - 0.08)
+        for xx in (a - 0.05, b + 0.05):
+            B.aabb("pieu", xx - 0.05, xx + 0.05, PLAN_Y - 0.5, PLAN_Y + 0.5, ZD - 0.32, ZD - 0.08)
+        for k in range(4):
+            B.aabb("bois_passerelle", a + 0.01 + k * 0.22, a + 0.21 + k * 0.22, PLAN_Y + 0.5, PLAN_Y + 1.38,
+                   ZD, ZD + 0.04)
+        for yy in (PLAN_Y + 0.7, PLAN_Y + 1.2):
+            B.aabb("bois_passerelle", a + 0.05, b - 0.05, yy - 0.05, yy + 0.05, ZD + 0.04, ZD + 0.07)
+        for xx in (a + 0.2, b - 0.2):
+            B.aabb("fer", xx - 0.03, xx + 0.03, PLAN_Y + 0.35, PLAN_Y + 0.65, ZD, ZD + 0.03)       # charnières
+        echelle(a + 0.1, Z_PASS, ZD - 0.01, "bois_gris")
+    # échelle de la plage, au bout ouest
+    echelle(XQ0 - 0.2, H(XQ0 - 0.2, PLAN_Y) - 0.3, Z_PASS + 1.0, "bois_gris")
+
+
+def repere_plan():
+    """Objet vide PLAN_DE_JEU : origine sur l'axe du plan, au niveau du quai (aide à caler le plan dans le moteur)."""
+    ob = bpy.data.objects.new("PLAN_DE_JEU", None)
+    ob.empty_display_type = "ARROWS"
+    ob.empty_display_size = 3.0
+    ob.location = (0.0, PLAN_Y, ZD)
+    ob["plan_y"] = PLAN_Y
+    ob["quai_z"] = ZD
+    SCENE.collection.objects.link(ob)
+
+
+def build_parcours():
+    porche_ouest(ZD)
+    pont_chevalets()
+    cale_halage()
+    passerelle_sous_quai()
 
 
 def build_back_ruins():
@@ -2142,7 +2537,9 @@ def build():
     build_tanks()
     build_chimney()
     build_boarding_house()
+    build_parcours()
     B.finish()
+    repere_plan()
     if decor:
         build_shore()
     build_barnacles()

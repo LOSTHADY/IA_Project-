@@ -911,27 +911,41 @@ def _subtract(z0, z1, holes):
 
 
 def plank_wall(wall, u0, u1, z0, z1, mat, openings=(), plank=0.17, gap=0.011, thick=0.03, jitter=0.007,
-               horizontal=False):
-    """Mur de planches verticales (ou horizontales) en évitant les ouvertures (u0,u1,z0,z1)."""
+               horizontal=False, usure=True):
+    """Mur de planches verticales (ou horizontales) en évitant les ouvertures (u0,u1,z0,z1).
+    Une planche qui ne mord qu'en partie sur une ouverture est recoupée à sa partie hors de la baie (avant, elle
+    sautait sur toute la hauteur de la baie et laissait une fente de jour à côté). usure=False : ni planche
+    manquante ni planche raccourcie (parements intérieurs) ; le tirage aléatoire reste le même."""
     if not horizontal:
         u = u0
         while u < u1 - 0.01:
             w = min(plank * random.uniform(0.85, 1.2), u1 - u)
-            holes = [(o[2], o[3]) for o in openings if o[0] < u + w - 0.005 and o[1] > u + 0.005]
+            over = [o for o in openings if o[0] < u + w - 0.005 and o[1] > u + 0.005]
+            holes = [(o[2], o[3]) for o in over]
+            for o in over:                             # bout de planche à côté de la baie, sur sa hauteur
+                for sa, sb in _subtract(u, u + w, [(o[0], o[1])]):
+                    if sb - sa < 0.008:
+                        continue
+                    others = [(q[2], q[3]) for q in openings if q is not o and q[0] < sb and q[1] > sa]
+                    for za, zb in _subtract(max(z0, o[2]), min(z1, o[3]), others):
+                        if zb - za > 0.005:
+                            wall.box(mat, (sa + sb) / 2, thick / 2, (za + zb) / 2, sb - sa - gap * 0.5, thick, zb - za)
             for a, b in _subtract(z0, z1, holes):
                 r = random.random()
-                if r < 0.015 and b - a > 1.0:      # planche manquante
+                if r < 0.015 and b - a > 1.0 and usure:    # planche manquante
                     continue
                 if r < 0.06 and b - a > 1.0:       # planche cassée plus courte en bas
-                    a += random.uniform(0.1, 0.5)
+                    da = random.uniform(0.1, 0.5)
+                    a += da if usure else 0.0
                 d = thick / 2 + random.uniform(-jitter, jitter) * 1.6
-                wall.box(mat, u + w / 2, d, (a + b) / 2, w - gap * random.uniform(0.5, 2.2), thick, b - a,
-                         roll=random.gauss(0, 0.004))
+                pw, rl = w - gap * random.uniform(0.5, 2.2), random.gauss(0, 0.004)
+                wall.box(mat, u + w / 2, d, (a + b) / 2, pw, thick, b - a, roll=rl if usure else 0.0)
                 if random.random() < 0.12:         # couvre-joint ou rustine
                     hz = random.uniform(0.25, 0.8)
                     zc = random.uniform(a + hz / 2, max(a + hz / 2, b - hz / 2))
-                    wall.box(mat, u + w / 2, d - thick * 0.8, zc, w * random.uniform(0.6, 1.6), 0.015, hz,
-                             roll=random.gauss(0, 0.03))
+                    pw, rl = w * random.uniform(0.6, 1.6), random.gauss(0, 0.03)
+                    if b - a > hz + 0.02:          # pas sur un bout de planche sous une porte (elle dépassait dans la baie)
+                        wall.box(mat, u + w / 2, d - thick * 0.8, zc, pw, 0.015, hz, roll=rl)
             u += w
     else:
         z = z0
