@@ -63,7 +63,9 @@ sans retouche de l'image. Les ouvertures de la pension dans `gabarits.py` sont d
 
 ## Intérieurs, épaisseur des murs, effondrement
 
-- murs épais (0,18 m) : parement intérieur jointif, tableaux autour des portes et fenêtres, trumeaux entre fenêtres
+- murs épais (0,18 m) : parement intérieur jointif aux planches légèrement décalées, ossature visible à l'intérieur
+  (poteaux tous les 2,9 m environ, lisse à mi-hauteur, sablière basse, écharpes), fermes et pannes sous les toits des
+  halles A et B, tableaux autour des portes et fenêtres, trumeaux entre fenêtres
   voisines, poteaux d'angle, lisse haute, sablière biaise sous la tôle (plus de jour en haut des murs) ; triangles des
   pignons calés sous la tôle, avec planches de rive. Un balayage par rayons des murs doublés est passé de 3 749 points
   de jour à 6 (bords de fenêtres) ;
@@ -114,6 +116,9 @@ seule image de couleur (export glTF/FBX propre) :
 ```bash
 JEU=1 SANS_DECOR=1 python build_conserverie.py --view none --blend conserverie_jeu.blend
 ```
+
+`LEGER=1` allège encore la géométrie pour le temps réel (tôles à 4 points par onde et une rangée tous les 0,6 m,
+sans épaisseur ; croûtes de balanes plus clairsemées) : environ 1,6 million de triangles au lieu de 15.
 
 - façades, toits, cuves, pieux, plancher et intérieurs peints : UV calculées comme les projections du rendu ;
   les tôles à dessous peint sont doublées (une face par côté) ;

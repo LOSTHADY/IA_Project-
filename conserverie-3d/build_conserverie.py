@@ -729,13 +729,17 @@ def board_batten(wall, u0, u1, z0, z1, mat, openings=()):
 EP_MUR = 0.18                  # épaisseur des murs : bardage extérieur + parement intérieur
 
 
-def doublage(wall, u0, u1, z0, z1, mat, openings=(), d=EP_MUR, reveal="bois_gris", caps=(True, True), top=True):
+def doublage(wall, u0, u1, z0, z1, mat, openings=(), d=EP_MUR, reveal="bois_gris", caps=(True, True), top=True,
+             ossature=True):
     """Donne de l'épaisseur à un mur de bardage : parement intérieur à d m, tableaux (jambages, linteau, appui)
-    autour de chaque ouverture, lisse haute qui ferme le vide sous le toit, abouts aux extrémités."""
+    autour de chaque ouverture, lisse haute qui ferme le vide sous le toit, abouts aux extrémités ; ossature
+    visible côté intérieur (poteaux, lisse, sablière basse, écharpes)."""
     wi = copy.copy(wall)
     wi.O = wall.O + wall.V * d
-    plank_wall(wi, u0, u1, z0, z1, mat, [o[:4] for o in openings], plank=0.26, gap=-0.002, thick=0.025, jitter=0.003,
-               usure=False)              # planches jointives (léger recouvrement) : pas de fente de jour
+    plank_wall(wi, u0, u1, z0, z1, mat, [o[:4] for o in openings], plank=0.26, gap=-0.002, thick=0.025, jitter=0.006,
+               usure=False)              # planches jointives (léger recouvrement), en léger décalage : relief
+    if ossature:
+        ossature_int(wall, u0, u1, z0, z1, openings, d)
     for o in openings:
         a, b, c, e = o[:4]
         w, h, zc = b - a, e - c, (c + e) / 2
@@ -756,6 +760,54 @@ def doublage(wall, u0, u1, z0, z1, mat, openings=(), d=EP_MUR, reveal="bois_gris
     for uu, on in ((u0, caps[0]), (u1, caps[1])):
         if on:
             wall.box(reveal, uu, d / 2 + 0.012, (z0 + z1) / 2, 0.06, d + 0.025, z1 - z0)
+
+
+def ossature_int(wall, u0, u1, z0, z1, openings=(), d=EP_MUR, pas=2.9, z_lisse=3.6, mat="bois_gris"):
+    """Ossature vue de l'intérieur, contre le parement : poteaux tous les 2,9 m environ (décalés au bord des baies),
+    lisse à mi-hauteur et sablière basse interrompues aux baies, une écharpe toutes les trois travées pleines.
+    Sans tirage aléatoire (le reste de la scène ne bouge pas)."""
+    ops = [tuple(o[:4]) for o in openings]
+    dd = d + 0.025                                       # face intérieure du parement
+    n = max(1, round((u1 - u0) / pas))
+    poteaux = []
+    for i in range(1, n):
+        u = u0 + (u1 - u0) * i / n
+        for a, b, c, e in ops:
+            if a - 0.14 < u < b + 0.14:
+                u = a - 0.14 if u - a < b - u else b + 0.14
+        if any(a - 0.1 < u < b + 0.1 for a, b, c, e in ops) or u < u0 + 0.5 or u > u1 - 0.5:
+            continue
+        if poteaux and u - poteaux[-1] < 1.0:
+            continue
+        poteaux.append(u)
+        wall.box(mat, u, dd + 0.06, (z0 + z1) / 2, 0.16, 0.12, z1 - z0)
+    if z1 - z0 > z_lisse + 1.0:
+        for a, b in _subtract(u0, u1, [(a - 0.03, b + 0.03) for a, b, c, e in ops if c - 0.1 < z_lisse < e + 0.1]):
+            if b - a > 0.3:
+                wall.box(mat, (a + b) / 2, dd + 0.045, z0 + z_lisse, b - a, 0.09, 0.15)
+    for a, b in _subtract(u0, u1, [(a - 0.03, b + 0.03) for a, b, c, e in ops if c < 0.25]):
+        if b - a > 0.3:
+            wall.box(mat, (a + b) / 2, dd + 0.035, z0 + 0.1, b - a, 0.07, 0.2)
+    zl = z0 + min(z_lisse, z1 - z0 - 0.5)
+    for k, (pa, pb) in enumerate(zip(poteaux, poteaux[1:])):
+        if k % 3 != 1 or any(a < pb and b > pa and c < zl - z0 for a, b, c, e in ops):
+            continue
+        du, dz = pb - pa - 0.16, zl - z0 - 0.35
+        wall.box(mat, (pa + pb) / 2, dd + 0.04, z0 + 0.2 + dz / 2, math.hypot(du, dz), 0.08, 0.14,
+                 roll=-math.atan2(dz, du) * (1 if k % 2 else -1))
+
+
+def pannes(xa, xb, zb, ridge, fs=(0.2, 0.42, 0.64, 0.86), faitage=True):
+    """Pannes sous la tôle des deux pans (et faîtage) : la charpente qu'on voit du dessous."""
+    ym = (Y0 + Y1) / 2
+    ov = 0.5
+    slope = (ridge - EAVE + 0.25) / ((Y1 - Y0) / 2 + ov)      # plan de la tôle (comme gable_hall)
+    for f in fs:
+        for yy in (ym - (ym - Y0) * (1 - f), ym + (ym - Y0) * (1 - f)):
+            z = zb + EAVE - 0.25 + slope * (ym - Y0 + ov - abs(yy - ym)) - 0.08
+            brace((xa, yy, z), (xb, yy, z), "bois_gris", 0.13)
+    if faitage:
+        brace((xa, ym, zb + ridge - 0.14), (xb, ym, zb + ridge - 0.14), "bois_gris", 0.22)
 
 
 def open_door(wall, u0, u1, z0, z1, mat="bois_gris", angle=1.75):
@@ -1029,7 +1081,7 @@ def barnacle_proto(name, seed):
     """Croûte de balanes autour d'un pieu (0,4 m de côté, 1,6 m de haut) : petits cônes serrés en bas, épars en haut."""
     rnd = random.Random(seed)
     verts, faces = [], []
-    for _ in range(420):
+    for _ in range(90 if LEGER else 420):
         h = rnd.random() ** 1.7 * 1.6
         side = rnd.randrange(4)
         t = rnd.uniform(-0.2, 0.2)
@@ -1388,6 +1440,9 @@ def build_halls():
         brace((xx, Y1 - 0.2, zb + EAVE - 0.3), (xx, (Y0 + Y1) / 2, zb + RIDGE - 0.5), "bois_gris", 0.18)
         B.aabb("bois_gris", xx - 0.1, xx + 0.1, Y0 + 0.2, Y1 - 0.2, zb + EAVE - 0.4, zb + EAVE - 0.2)
     etabli(XA0 + 2.0, XA0 + 6.0, Y0 + 1.3, Y0 + 2.2, zb)           # établi le long du mur sud (hors de la voie)
+    for xx in (-22.0, -18.5, -15.0, -11.5):                          # fermes du reste de la halle A, pannes
+        end_truss(xx, zb, RIDGE)
+    pannes(XA0 + 0.2, XA1, zb, RIDGE)
     for k in range(18):                                   # planches tombées, de part et d'autre de la voie
         ya, yb = (Y0 + 0.8, VOIE[0] - 0.4) if k % 3 else (VOIE[1] + 0.4, Y1 - 0.8)
         p0 = Vector((random.uniform(XA0 + 0.6, XA0 + 9.5), random.uniform(ya, yb), zb + 0.08))
@@ -1412,6 +1467,9 @@ def build_halls():
                gable_w="skip", gable_e="skip", missing=0.0 if "b_toiture" in IA_MATS else 0.025, back_open=back, int_off=99.0, lining="int_planches",
                lining_x=(XB0 + 0.05, XB1 - EP_MUR - 0.12))
     cloison_b_r(zb)
+    for xx in (4.7, 8.3, 11.9, 15.5, 19.1, 22.7, 26.3):               # fermes et pannes de la halle B
+        end_truss(xx, zb, RIDGE + 0.1)
+    pannes(XB0 + 0.1, XB1 - 0.25, zb, RIDGE + 0.1)
     # --- bâtiment de droite : pignon face à l'eau, toit de tôle grise
     wf = Wall((0, Y0, zb), "y")
     eave_r, ridge_r = 9.0, 10.8
@@ -1612,6 +1670,8 @@ def build_collapsed():
             brace((hx1 + 0.3, y, z), (hx0 + 0.6, min(y + 1.6, VOIE[0] - 0.1), zb + 0.12), "bois_gris", 0.13)
         else:
             brace((hx0 - 0.3, y, z), (hx1 + 0.3, y, z), "bois_gris", 0.13)
+    pannes(XC0, hx0 - 0.3, zb, RIDGE, faitage=False)          # pannes hors du trou
+    pannes(hx1 + 0.3, XB0, zb, RIDGE, faitage=False)
     for f in (0.62, 0.84):                                    # pannes du haut du pan nord
         y = ym + (ym - Y0) * (1 - f)
         brace((hx0 - 0.3, y, roof_z(y)), (hx1 + 0.3, y, roof_z(y)), "bois_gris", 0.13)

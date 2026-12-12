@@ -1168,12 +1168,17 @@ def beam_x(x0, x1, y, z, mat="bois_brun", h=0.2, t=0.14):
 # ----------------------------------------------------------------------------
 # Tôle ondulée
 # ----------------------------------------------------------------------------
+LEGER = os.environ.get("LEGER") == "1"     # géométrie allégée pour le temps réel (tôles, balanes)
+
+
 def corrugated(name, p00, p10, p01, p11, mat, pitch=0.076, amp=0.014, seg=6, lift=0.0, sag=0.0):
     p00, p10, p01, p11 = map(Vector, (p00, p10, p01, p11))
     Lu = max((p10 - p00).length, (p11 - p01).length)
     Lv = max((p01 - p00).length, (p11 - p10).length)
+    if LEGER:                                  # 4 points par onde, une rangée tous les 0,6 m (10 fois moins)
+        seg = min(seg, 4)
     nu = max(2, int(Lu / pitch) * seg)
-    nv = max(4, int(Lv / 0.12))
+    nv = max(4, int(Lv / (0.6 if LEGER else 0.12)))
     nrm = (p10 - p00).cross(p01 - p00)
     if nrm.length < 1e-6:
         nrm = (p11 - p10).cross(p01 - p10)
@@ -1206,8 +1211,9 @@ def corrugated(name, p00, p10, p01, p11, mat, pitch=0.076, amp=0.014, seg=6, lif
     for poly in ob.data.polygons:
         for li in poly.loop_indices:
             uvl.data[li].uv = uvs[ob.data.loops[li].vertex_index]
-    md = ob.modifiers.new("epaisseur", "SOLIDIFY")
-    md.thickness = 0.0015
+    if not LEGER:                              # en temps réel : face simple, matériau double face
+        md = ob.modifiers.new("epaisseur", "SOLIDIFY")
+        md.thickness = 0.0015
     return ob
 
 
