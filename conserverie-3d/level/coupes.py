@@ -325,7 +325,7 @@ class Coupe:
                       size=14, color="23313a", bold=True, bg=("ffffff", 0.85))
         # légende
         y = ROWS_END + 24
-        items = [(ORANGE, "trajet véhicule (continu, sans marche)"), (CYAN, "chemins à pied / verticalité (saut ≤ 3,4 m)"),
+        items = [(ORANGE, "trajet véhicule (continu, sans marche)"), (CYAN, "chemins à pied, échelles de profil (saut ≤ 3,4 m)"),
                  (NEUF, "ouvrage neuf ou modifié")]
         x = 32
         for col, lab in items:
@@ -676,6 +676,158 @@ def var_A2(k):
     k.label(-27.5, 9.9, "4,5 m libres sous la passerelle", size=11, bold=False)
 
 
+def ladder_side(k, x, z0, z1, wall_side=-1):
+    """Échelle vue de profil (fixée contre une paroi perpendiculaire à la caméra) : un montant et le bout des
+    barreaux. On grimpe dans le plan de jeu ; les véhicules passent au travers."""
+    k.line([(x, z0), (x, z1)], CYAN, 0.16 * S, cap=cairo.LINE_CAP_BUTT)
+    z = z0 + 0.3
+    while z < z1:
+        k.line([(x, z), (x - wall_side * 0.3, z)], CYAN, 2.0)
+        z += 0.45
+    k.line([(x + wall_side * 0.18, z0), (x + wall_side * 0.18, z1)], "3d6f80", 1.2)
+
+
+def var_A3(k):
+    """A, troisième version : les halles restent un seul volume (rien en hauteur à l'intérieur), les échelles
+    sont toutes de profil, contre des parois perpendiculaires au plan (pignons, fermes, mur est, trappes)."""
+    terr = [(-85, 11), (-70, 11), (-58, 9.6), (-56, 6.0), (-53, 2.0), (-50, 0.6), (-42, 0.6), (-38, -0.8), (46, -0.8),
+            (56, 0.2), (66, 0.8), (80, 1.0), (90, 1.0)]
+    k.ground(terr)
+    k.piles(lambda x: 0.6 if x < -40 else -0.8)
+    k.deck(-40.5, 40.5)
+    k.neuf([(-70, 10.75), (-58, 9.35), (-58, 9.6), (-70, 11)])
+    k.neuf([(-58, 9.25), (-40.5, 7.15), (-40.5, 7.5), (-58, 9.6)])
+    for x in (-54.5, -50.5, -46.5, -43.0):
+        z = 9.6 - (x + 58) * (2.1 / 17.5)
+        zb = 6.0 if x < -55 else (2.0 if x < -52 else 0.6)
+        k.line([(x, zb), (x, z - 0.35)], "9a7d0a", 0.25 * S, cap=cairo.LINE_CAP_BUTT)
+    k.neuf([(-40.0, 3.75), (39.8, 3.75), (39.8, 4.0), (-40.0, 4.0)])
+    for x in range(-36, 39, 6):
+        k.line([(x, 4.0), (x, DECK - 0.3)], "9a7d0a", 1.4)
+    k.buildings(r_door=True)
+    k.rect(28.0, 28.3, DECK, DECK + 4.0, "e9dcc4")                    # baie remontée à 4 m
+    k.rect(37.55, 37.85, DECK, DECK + 4.0, "e9dcc4")                  # porte coulissante 4 m
+    k.neuf([(40.5, 7.15), (84, 0.65), (84, 1.0), (40.5, 7.5)])
+    for x in range(44, 84, 5):
+        z = 7.5 - (x - 40.5) * (6.5 / 43.5)
+        k.line([(x, -0.8 if x < 56 else 0.6), (x, z - 0.35)], "9a7d0a", 0.22 * S, cap=cairo.LINE_CAP_BUTT)
+    # trappes
+    k.rect(-39.1, -37.9, DECK - 0.02, DECK + 0.06, "3b2a1c")
+    k.rect(38.7, 39.9, DECK - 0.02, DECK + 0.06, "3b2a1c")
+    k.drive([(-85, 11), (-70, 11), (-58, 9.6), (-40.5, 7.5), (40.5, 7.5), (84, 1.0), (90, 1.0)])
+    # échelles de profil
+    ladder_side(k, -35.45, DECK, ROOF + 0.1, wall_side=1)            # contre le pignon ouest
+    ladder_side(k, -3.6, DECK, TIE, wall_side=-1)                     # clouée sur la ferme rompue
+    ladder_side(k, 38.05, DECK, 16.35, wall_side=-1)                  # contre le mur est de la chaufferie
+    ladder_side(k, -38.5, 4.0, DECK, wall_side=1)                     # trappe ouest
+    ladder_side(k, 39.3, 4.0, DECK, wall_side=1)                      # trappe est
+    ladder_side(k, -40.6, 0.6, 4.0, wall_side=1)                      # vers la plage
+    # chemin haut : toits, trou du toit dans les deux sens
+    k.walk([(-35.3, ROOF + 0.15), (-6.3, ROOF + 0.15)])
+    k.jump((-6.3, ROOF + 0.15), (-1.4, ROOF + 0.15))
+    k.walk([(-1.4, ROOF + 0.15), (28.6, ROOF + 0.15)])
+    k.jump((28.6, ROOF + 0.15), (29.5, 16.75))
+    k.walk([(29.5, 16.75), (32.95, 18.35), (37.9, 16.4)])
+    k.jump((-3.6, TIE + 0.05), (-4.7, 16.3))
+    k.jump((-4.7, 16.3), (-6.1, ROOF + 0.15))
+    k.line([(-6.4, ROOF), (-6.6, DECK + 0.4)], CYAN, 2.0, dash=[2, 5])
+    k.arrowhead((-6.58, DECK + 1.0), (-6.6, DECK + 0.4), CYAN)
+    k.label(-9.6, 12.6, "on peut aussi", size=11, bold=False)
+    k.label(-9.6, 11.6, "se laisser tomber", size=11, bold=False)
+    # chemin bas
+    k.walk([(-38.5, 4.05), (39.3, 4.05)])
+    k.walk([(-40.6, 0.65), (-50, 0.65)])
+    k.car(-20, DECK)
+    k.car(62, 4.25, "moto")
+    k.person(-24, DECK)
+    k.person(12, ROOF + 0.15)
+    k.person(10, 4.05)
+    for n, (x, z) in enumerate([(-64, 12.4), (-49, 10.4), (-37.3, 15.5), (-35.1, 10.2), (-21.5, 15.6), (-9.0, 20.0),
+                                (28.15, 14.0), (35.6, 10.0), (39.9, 14.6), (62, 6.6), (-30, 5.2)], 1):
+        callout(k, x, z, n)
+    k.label(8.0, ROOF + 2.1, "+18", size=11)
+    k.label(0.0, 4.9, "+4", size=11)
+    k.label(-27.0, 12.6, "un seul volume, 10 m sous le toit", size=11, bold=False)
+
+
+def notes_A3(k):
+    c = k.c
+    top = NOTES_TOP + 8
+    c.rectangle(0, top - 6, W, k.h - top + 6)
+    c.set_source_rgba(*hexc("f3f1ec"))
+    c.fill()
+    items = [
+        "Route d'accès taillée dans la pente du plateau (12 %).",
+        "Pont sur chevalets jusqu'au quai (12 %).",
+        "Échelle de toit contre le pignon ouest.",
+        "Porte de grange, 4,8 m : entrée des véhicules.",
+        "Halles A et B : un seul volume, sol dégagé, rien en hauteur.",
+        "Trou du toit : échelle clouée sur la ferme rompue, puis entrait, bout d'arbalétrier et toit. Du toit, "
+        "on peut aussi se laisser tomber dans la halle.",
+        "Cloison B / chaufferie : baie de 4 m.",
+        "Porte coulissante de 4 m de la chaufferie.",
+        "Échelle à crinoline contre le mur est de la chaufferie, du toit au quai.",
+        "Cale de halage à 15 % : les véhicules descendent sur le banc de sable.",
+        "Trappes de visite, passerelle sous le quai (+4), échelle vers la plage.",
+    ]
+    k.text(32, top + 24, "Les éléments", size=18, bold=True, color="23313a")
+    col_w = 470
+    split = 6
+    c.select_font_face("DejaVu Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    c.set_font_size(14.5)
+
+    def lines_of(t):
+        c.select_font_face("DejaVu Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+        c.set_font_size(14.5)
+        out, line = [], ""
+        for wd in t.split(" "):
+            tt = (line + " " + wd).strip()
+            if c.text_extents(tt)[4] > col_w - 34:
+                out.append(line)
+                line = wd
+            else:
+                line = tt
+        return out + [line]
+
+    ys = [top + 52, top + 52]
+    for i, t in enumerate(items):
+        col = 0 if i < split else 1
+        x = 32 + col * (col_w + 20)
+        y = ys[col]
+        c.new_path()
+        c.arc(x + 11, y - 5, 11, 0, 2 * math.pi)
+        c.set_source_rgba(*hexc("23313a"))
+        c.fill()
+        k.text(x + 11, y, str(i + 1), size=12, color="ffffff", bold=True, anchor="c")
+        ls = lines_of(t)
+        for j, ln in enumerate(ls):
+            k.text(x + 30, y + j * 20, ln, size=14.5)
+        ys[col] = y + 20 * len(ls) + 7
+    x = 32 + 2 * (col_w + 20)
+    k.text(x, top + 24, "Les trois chemins", size=18, bold=True, color="23313a")
+    body = ("Véhicules (+7,5) : plateau, pont, grange, halles A et B, chaufferie, cale. Aucune marche ; ils "
+            "passent au travers des échelles.\n"
+            "Haut (+18) : échelle du pignon ouest, toits de A et B, toit de la chaufferie, échelle du mur est. Le "
+            "trou du toit relie le haut à la halle, dans les deux sens.\n"
+            "Bas (+4) : trappe ouest, sous tout le quai, trappe est ; échelle vers la plage.\n"
+            "Échelles toujours de profil, contre une paroi perpendiculaire à la caméra : pas de changement de plan.")
+    c.select_font_face("DejaVu Sans", cairo.FONT_SLANT_NORMAL, cairo.FONT_WEIGHT_NORMAL)
+    c.set_font_size(14.5)
+    yy = top + 52
+    for para in body.split("\n"):
+        line = ""
+        for wd in para.split(" "):
+            tt = (line + " " + wd).strip()
+            if c.text_extents(tt)[4] > W - x - 36:
+                k.text(x, yy, line, size=14.5)
+                yy += 20
+                line = wd
+            else:
+                line = tt
+        k.text(x, yy, line, size=14.5)
+        yy += 27
+
+
 def notes_A2(k):
     c = k.c
     top = NOTES_TOP + 8
@@ -801,10 +953,14 @@ VARIANTES = [
 
 if __name__ == "__main__":
     import sys
-    if "--a2" not in sys.argv:
+    if "--tout" in sys.argv:
         for fname, title, sub, fn, notes in VARIANTES:
             draw(fn, os.path.join(HERE, fname), title, sub, notes)
-    draw(var_A2, os.path.join(HERE, "coupe_A2_logique.png"), "A · Tout droit, version cohérente",
-         "Chaque élément a une raison d'être dans une conserverie ; rien ne bloque les véhicules ; trois chemins "
-         "qui se croisent.", None, h_img=int(NOTES_TOP + 360), notes_fn=notes_A2)
+    if "--a2" in sys.argv:
+        draw(var_A2, os.path.join(HERE, "coupe_A2_logique.png"), "A · Tout droit, version cohérente",
+             "Chaque élément a une raison d'être dans une conserverie ; rien ne bloque les véhicules ; trois chemins "
+             "qui se croisent.", None, h_img=int(NOTES_TOP + 360), notes_fn=notes_A2)
+    draw(var_A3, os.path.join(HERE, "coupe_A3_un_seul_volume.png"), "A · Tout droit, halles d'un seul volume",
+         "Pas d'étage dans les halles. Toutes les échelles sont de profil, contre des parois perpendiculaires à la "
+         "caméra.", None, h_img=int(NOTES_TOP + 330), notes_fn=notes_A3)
     print("ok")
