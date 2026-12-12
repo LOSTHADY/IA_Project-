@@ -37,7 +37,7 @@ EAVE, RIDGE = 7.0, 11.4      # gouttière / faîtage des halles (au-dessus du qu
 Y0, Y1 = 5.1, 20.0           # façade avant / arrière des halles
 XA0, XA1 = -35.1, -7.6       # halle A
 XC0, XC1 = -7.6, 1.1         # partie effondrée (murs bas)
-COLLAPSE_X0 = -14.0          # le toit de la halle A s'arrête ici (vue de dessus et vue de face rapprochée)
+COLLAPSE_X0 = -10.6          # le toit de la halle A s'arrête ici ; au-delà, charpente à nu jusqu'à la halle B
 ROOF_A_MATS = []
 XB0, XB1 = 1.1, 28.2         # halle B
 XR0, XR1 = 28.2, 37.7        # bâtiment de droite (pignon sur l'eau)
@@ -1129,14 +1129,18 @@ def build_pier():
     # plancher sous les halles, crevé sous l'effondrement (on voit la vase en dessous, vue de dessus)
     B.aabb(IA_MATS.get("int_sol", "bois_quai"), XA0, COLLAPSE_X0 + 0.8, Y0, Y1, ZD - 0.12, ZD)
     B.aabb("bois_quai", XB0 - 0.3, XR1, Y0, Y1, ZD - 0.12, ZD)
-    B.aabb("bois_quai", COLLAPSE_X0 + 0.8, XB0 - 0.3, Y0, Y0 + 3.6, ZD - 0.12, ZD)
-    B.aabb("bois_quai", COLLAPSE_X0 + 0.8, XB0 - 0.3, Y1 - 1.2, Y1, ZD - 0.12, ZD)
-    xj = COLLAPSE_X0 + 1.6
-    while xj < XB0 - 0.5:                                                    # solives restantes, certaines cassées
-        if random.random() < 0.7:
-            yb_ = Y1 - 1.2 if random.random() < 0.7 else Y0 + 3.6 + random.uniform(1, 6)
-            brace((xj, Y0 + 3.6, ZD - 0.2), (xj + random.gauss(0, 0.2), yb_, ZD - 0.2 - random.uniform(0, 1.5)), "pieu", 0.16)
-        xj += 1.7
+    # sous la charpente à nu : plancher entier, sauf un trou crevé par la chute d'une panne
+    hx0, hx1, hy0, hy1 = -5.8, -3.6, 11.4, 14.4
+    for a, b, c, d in ((COLLAPSE_X0 + 0.8, XB0 - 0.3, Y0, hy0), (COLLAPSE_X0 + 0.8, XB0 - 0.3, hy1, Y1),
+                       (COLLAPSE_X0 + 0.8, hx0, hy0, hy1), (hx1, XB0 - 0.3, hy0, hy1)):
+        B.aabb("bois_quai", a, b, c, d, ZD - 0.12, ZD)
+    rh = random.Random(5)
+    for k in range(7):                                                       # planches cassées pendant dans le trou
+        x = hx0 + 0.15 + k * 0.3
+        L = rh.uniform(0.4, 1.4)
+        side = rh.choice((hy0, hy1))
+        sg = 1 if side == hy0 else -1
+        brace((x, side, ZD - 0.04), (x + rh.gauss(0, 0.05), side + sg * L * 0.5, ZD - 0.04 - L * 0.85), "bois_quai", 0.28)
     rail2((XQ0, 0.05), (RAMP_ZONE[0], 0.05), ZD)
     rail2((XQ0 + 0.05, 0.0), (XQ0 + 0.05, 13.6), ZD)
     rail2((XQ1 - 0.05, RAMP_ZONE[3]), (XQ1 - 0.05, 17.8), ZD)
@@ -1442,48 +1446,6 @@ def barn_doors(xg, zb, mat="rouge"):
     wg.box("bois_gris", 12.5, -0.06, 4.9, 4.4, 0.12, 0.22)           # linteau
 
 
-def roof_panel(tag, h0, h1, l0, l1, rnd, sheet_mats=("tole_rouille_forte", "toit_rouille"), n_raf=None,
-               missing=0.12, ragged=0.35, sheet_len=1.0, wood="bois_gris"):
-    """Pan de toiture tombé d'un seul tenant : chevrons dessous, pannes, tôles dessus (côté ciel).
-    h0-h1 : bord resté accroché ; l0-l1 : bord tombé. On le lit comme un morceau de toit, pas comme des bâtons."""
-    h0, h1, l0, l1 = map(Vector, (h0, h1, l0, l1))
-    P = lambda s_, t_: (h0.lerp(h1, s_)).lerp(l0.lerp(l1, s_), t_)
-    n = (h1 - h0).cross(l0 - h0).normalized()
-    if n.z < 0:
-        n = -n
-    L = (h1 - h0).length
-    n_raf = n_raf or max(2, round(L / 0.9) + 1)
-    for k in range(n_raf):                                   # chevrons
-        s_ = k / (n_raf - 1)
-        t1 = 1.0 + rnd.uniform(-0.12, 0.08)
-        if rnd.random() < 0.25:
-            t1 = rnd.uniform(0.45, 0.8)                     # chevron cassé
-        a, b = P(s_, -0.03) - n * 0.17, P(s_, t1) - n * 0.17
-        brace(a, b, wood, 0.15)
-    tt = 0.12
-    while tt < 0.98:                                         # pannes
-        if rnd.random() < 0.85:
-            sa, sb = rnd.uniform(-0.04, 0.05), rnd.uniform(0.94, 1.05)
-            brace(P(sa, tt) - n * 0.06, P(sb, tt) - n * 0.06, wood, 0.12)
-        tt += rnd.uniform(0.17, 0.24)
-    ns = max(1, round(L / 0.84))
-    for i in range(ns):                                       # tôles, bord bas déchiqueté
-        if rnd.random() < missing:
-            continue
-        s0, s1 = i / ns, (i + 1) / ns
-        t_end = 1.0 - rnd.uniform(0.0, ragged)
-        tj = 0.0
-        while tj < t_end - 0.05:
-            tk = min(t_end, tj + sheet_len * rnd.uniform(0.8, 1.1))
-            p00, p10 = P(s0, tj) + n * 0.01, P(s1, tj) + n * 0.01
-            p01, p11 = P(s0, tk) + n * 0.01, P(s1, tk) + n * 0.01
-            if tk >= t_end and rnd.random() < 0.4:             # bout de tôle replié vers le bas
-                p01 = p01 - n * rnd.uniform(0.2, 0.6)
-                p11 = p11 - n * rnd.uniform(0.1, 0.5)
-            corrugated(f"pan_{tag}_{i}_{tj:.2f}", p00, p10, p01, p11, rnd.choice(sheet_mats), sag=rnd.uniform(0.0, 0.08))
-            tj = tk
-
-
 def end_truss(x, z0, ridge, mat="bois_gris", broken=None, rnd=None):
     """Ferme de bout : entrait, arbalétriers, poinçon, contrefiches. broken : "S" ou "N" (arbalétrier rompu)."""
     ym = (Y0 + Y1) / 2
@@ -1503,15 +1465,14 @@ def end_truss(x, z0, ridge, mat="bois_gris", broken=None, rnd=None):
 
 
 def build_collapsed():
-    """Effondrement central (x = -14 à +1,4 m). Lisible de l'intérieur comme de l'extérieur : le toit de la halle A
-    s'arrête sur une ferme encore debout, son dernier pan sud a basculé d'un bloc vers l'intérieur (on passe dessous,
-    le long du mur sud), le pan nord est tombé dans le trou du plancher ; dans la partie basse C il ne reste qu'une
-    ferme debout sur ses poteaux, un pan affalé du mur nord vers le milieu, un autre appuyé contre le bout de la
-    halle B ; les gravats sont au milieu, sur les solives cassées, et le passage côté quai reste dégagé."""
+    """Toit ouvert entre la halle A et la halle B (x = -10,6 à +1,1 m). La charpente est restée en place :
+    fermes sur leurs poteaux, sablières, faîtage, pannes ; une partie est cassée (arbalétrier rompu qui pend, pannes
+    brisées au milieu de leur portée ou tombées d'un côté). Les tôles sont tombées en bas, à plat ou appuyées
+    contre les murs ; il en reste quelques-unes accrochées au bord des toits. Peu de bois par terre."""
     zb = ZD
     rnd = random.Random(77)
     ym = (Y0 + Y1) / 2
-    X0, X1 = COLLAPSE_X0, XB0 + 0.3
+    yS, yN = Y0 + EP_MUR + 0.15, Y1 - EP_MUR - 0.15                 # ligne des poteaux, côté sud et côté nord
     # --- murs bas de la partie C : épaisseur, porte enfoncée, planches cassées en haut
     wf = Wall((0, Y0, zb), "x")
     ops = [(xm(805), xm(850), 0.02, 2.3), (xm(893), xm(950), 0.95, 2.6)]
@@ -1529,90 +1490,123 @@ def build_collapsed():
                 hgt = rnd.uniform(0.4, 1.8)
                 wall.box("rouge", u, 0.015, top + hgt / 2, 0.27, 0.03, hgt, roll=rnd.gauss(0, 0.06))
             u += 0.28
-    # poteaux de la partie C, encore debout (certains rompus)
-    for xx in (XC0 + 0.15, -4.4, -1.3, XC1 - 0.2):
-        for yy in (Y0 + EP_MUR + 0.15, Y1 - EP_MUR - 0.15):
-            hgt = EAVE if rnd.random() < 0.7 else rnd.uniform(3.8, 5.5)
-            post(xx, yy, zb, zb + hgt, "bois_gris", 0.24)
-    for yy in (Y0 + EP_MUR + 0.15, Y1 - EP_MUR - 0.15):    # sablière haute, rompue au milieu
-        brace((XC0, yy, zb + EAVE - 0.1), (-3.0, yy, zb + EAVE - 0.15), "bois_gris", 0.22)
-        brace((-3.0, yy, zb + EAVE - 0.15), (-1.2, yy + rnd.uniform(-0.3, 0.3), zb + EAVE - 1.6), "bois_gris", 0.22)
-    # --- fermes : celle qui porte encore le bout du toit A, une cassée, une debout dans la partie C, celle du bout de B
-    end_truss(COLLAPSE_X0 + 0.1, zb, RIDGE)
-    end_truss(-10.9, zb, RIDGE, broken="S", rnd=rnd)
-    end_truss(-3.0, zb, RIDGE, broken="N", rnd=rnd)
-    end_truss(XB0 + 0.15, zb, RIDGE + 0.1)
-    # faîtage : tenu entre la première ferme et la cassée, puis rompu et pendant
-    brace((COLLAPSE_X0 - 0.4, ym, zb + RIDGE - 0.32), (-10.9, ym, zb + RIDGE - 0.36), "bois_gris", 0.24)
-    brace((-10.9, ym, zb + RIDGE - 0.36), (-9.2, ym + 0.5, zb + 2.6), "bois_gris", 0.24)
-    brace((XB0 + 0.5, ym, zb + RIDGE - 0.25), (-1.5, ym - 0.3, zb + RIDGE - 1.9), "bois_gris", 0.24)
-    # pannes encore tenues d'un côté, qui pendent
-    for yy, xe, ze_ in ((Y0 + 2.4, -11.6, 3.2), (ym - 2.0, -9.8, 1.6), (Y1 - 2.4, -12.0, 2.4)):
-        zz = zb + EAVE + (RIDGE - EAVE) * (1 - abs(yy - ym) / (ym - Y0)) - 0.3
-        brace((COLLAPSE_X0 - 0.3, yy, zz), (xe, yy + rnd.uniform(-0.6, 0.6), zb + ze_), "bois_gris", 0.14)
-    # --- pans tombés
-    roof_panel("A_sud", (-13.6, Y0 + 0.15, zb + EAVE - 0.08), (-8.2, Y0 + 0.15, zb + EAVE - 0.2),
-               (-13.2, Y0 + 5.7, zb - 0.35), (-8.9, Y0 + 5.3, zb + 0.55), rnd)
-    roof_panel("A_nord", (-12.7, Y1 - 0.15, zb + EAVE - 0.1), (-8.6, Y1 - 0.15, zb + EAVE - 0.45),
-               (-12.1, Y1 - 6.7, zb - 1.7), (-9.3, Y1 - 6.1, zb - 0.9), rnd, missing=0.25, ragged=0.5)
-    roof_panel("C_nord", (-7.3, Y1 - 0.3, zb + 3.05), (-3.6, Y1 - 0.3, zb + 3.0),
-               (-7.0, Y0 + 5.2, zb + 0.15), (-3.9, Y0 + 5.0, zb + 0.35), rnd, ragged=0.25)
-    roof_panel("C_contre_B", (XB0 - 0.2, Y0 + 13.6, zb + EAVE + 1.3), (XB0 - 0.2, Y0 + 9.0, zb + EAVE + 0.4),
-               (-3.4, Y0 + 13.2, zb + 0.25), (-3.1, Y0 + 9.3, zb + 0.4), rnd, missing=0.3)
-    # bord déchiqueté du toit de A : tôles pendantes au-dessus du vide
-    mats_roof = ROOF_A_MATS or ["toit_rouille"]
-    for side in (-1, 1):
-        y_e = Y0 - 0.5 if side < 0 else Y1 + 0.5
-        for k in range(5):
-            if rnd.random() < 0.5:
-                continue
-            xa = COLLAPSE_X0 + 0.05
-            ya = ym + (y_e - ym) * rnd.uniform(0.1, 0.7)
-            zz = zb + EAVE - 0.25 + (RIDGE - EAVE + 0.25) * (1 - abs(ya - ym) / (ym - (Y0 - 0.5)))
-            p0 = Vector((xa, ya, zz))
-            d = Vector((rnd.uniform(0.2, 0.9), side * rnd.uniform(-0.3, 0.3), -rnd.uniform(1.2, 2.4)))
-            corrugated(f"tole_pendante_{side}_{k}", p0, p0 + Vector((0, -side * 0.84, 0)), p0 + d,
-                       p0 + d + Vector((0, -side * 0.84, 0.05)), "tole_rouille_forte", sag=0.1)
-    # --- bout ouest de la halle B : pignon ouvert, poteaux, planches du triangle qui pendent
+    # --- ossature : poteaux de la partie C, sablières, fermes
+    trusses = [COLLAPSE_X0 + 0.1, XC0, -4.4, -1.3, XB0 + 0.15]
+    for xx in trusses[1:4]:
+        for yy in (yS, yN):
+            post(xx, yy, zb, zb + EAVE - 0.1, "bois_gris", 0.24)
+            for sg in (-1, 1):                                # aisseliers
+                brace((xx, yy, zb + EAVE - 1.3), (xx + sg * 1.0, yy, zb + EAVE - 0.2), "bois_gris", 0.12)
+    for yy in (yS, yN):
+        B.aabb("bois_gris", COLLAPSE_X0 - 0.2, XB0 + 0.3, yy - 0.11, yy + 0.11, zb + EAVE - 0.34, zb + EAVE - 0.1)
+    end_truss(trusses[0], zb, RIDGE)                          # porte encore le bout du toit de A
+    end_truss(trusses[1], zb, RIDGE)
+    end_truss(trusses[2], zb, RIDGE, broken="S", rnd=rnd)     # arbalétrier sud rompu, qui pend
+    end_truss(trusses[3], zb, RIDGE)
+    end_truss(trusses[4], zb, RIDGE + 0.1)                    # bout de la halle B
+    zr = zb + RIDGE - 0.3
+    brace((COLLAPSE_X0 - 0.3, ym, zr), (-5.6, ym, zr - 0.05), "bois_gris", 0.22)       # faîtage, fendu et affaissé
+    brace((-5.6, ym, zr - 0.05), (-3.3, ym, zr - 0.75), "bois_gris", 0.22)
+    brace((-3.3, ym, zr - 0.75), (XB0 + 0.4, ym, zr + 0.05), "bois_gris", 0.22)
+    # --- pannes : 4 par versant, de ferme à ferme ; la plupart en place, certaines cassées ou tombées
+    def roof_z(y):
+        return zb + EAVE - 0.1 + (RIDGE - EAVE) * (1 - abs(y - ym) / (ym - Y0)) - 0.12
+    fates = {}
+    for k, (xa, xb) in enumerate(zip(trusses[:-1], trusses[1:])):
+        for side in (-1, 1):
+            for j, f in enumerate((0.2, 0.42, 0.64, 0.86)):
+                y = ym + side * (ym - Y0) * (1 - f)
+                z = roof_z(y)
+                r = rnd.random()
+                if k == 1 and side < 0 and j < 2:
+                    r = 0.5                                       # près de la ferme cassée : pannes rompues
+                if r < 0.66:
+                    brace((xa - 0.1, y, z), (xb + 0.1, y, z), "bois_gris", 0.13)
+                    fates[(k, side, j)] = "ok"
+                elif r < 0.84:                                    # rompue au milieu, les deux bouts pendent
+                    xmid = (xa + xb) / 2 + rnd.uniform(-0.6, 0.6)
+                    drop = rnd.uniform(0.6, 1.8)
+                    brace((xa - 0.1, y, z), (xmid, y + rnd.gauss(0, 0.15), z - drop), "bois_gris", 0.13)
+                    brace((xb + 0.1, y, z), (xmid + 0.15, y + rnd.gauss(0, 0.15), z - drop * rnd.uniform(0.6, 1.1)),
+                          "bois_gris", 0.13)
+                    fates[(k, side, j)] = "rompue"
+                else:                                             # décrochée d'un côté, l'autre bout au sol
+                    keep = xa if rnd.random() < 0.5 else xb
+                    other = xb if keep == xa else xa
+                    brace((keep, y, z), (other + rnd.uniform(-0.8, 0.8), y + rnd.uniform(-1.5, 1.5), zb + 0.12),
+                          "bois_gris", 0.13)
+                    fates[(k, side, j)] = "tombée"
+    # chevrons : quelques-uns encore cloués, sur les pannes restées en place
+    for k, (xa, xb) in enumerate(zip(trusses[:-1], trusses[1:])):
+        x = xa + 0.7
+        while x < xb - 0.5:
+            for side in (-1, 1):
+                if rnd.random() < 0.35:
+                    y0_ = Y0 + 0.1 if side < 0 else Y1 - 0.1
+                    t1 = rnd.uniform(0.45, 1.0)
+                    yt = y0_ + (ym - y0_) * t1
+                    brace((x, y0_, zb + EAVE - 0.05), (x, yt, roof_z(yt) + 0.08), "bois_gris", 0.1)
+            x += rnd.uniform(0.8, 1.3)
+    # --- tôles encore accrochées au bord des toits de A et B, certaines pliées vers le bas
+    for xe, sgx in ((COLLAPSE_X0, 1), (XB0 - 0.5, -1)):
+        for side in (-1, 1):
+            for j in range(3):
+                if rnd.random() < 0.45:
+                    continue
+                y = ym + side * (ym - Y0) * rnd.uniform(0.2, 0.9)
+                p0 = Vector((xe, y, roof_z(y) + 0.14))
+                L = rnd.uniform(0.8, 1.9)
+                d = Vector((sgx * L * rnd.uniform(0.3, 0.7), side * rnd.uniform(-0.2, 0.2), -L * rnd.uniform(0.5, 0.9)))
+                w = Vector((0, -side * 0.84, 0.84 * (RIDGE - EAVE) / (ym - Y0) * 0.9))
+                corrugated(f"tole_accrochee_{xe:.0f}_{side}_{j}", p0, p0 + w, p0 + d, p0 + w + d,
+                           "tole_rouille_forte", sag=0.08)
+    # --- les tôles tombées : à plat sur le plancher, quelques-unes appuyées contre les murs et les poteaux
+    placed = 0
+    tries = 0
+    while placed < 30 and tries < 400:
+        tries += 1
+        x = rnd.uniform(COLLAPSE_X0 + 0.6, XB0 - 0.6)
+        y = rnd.uniform(Y0 + 0.9, Y1 - 0.9)
+        if -5.9 < x < -3.5 and 11.3 < y < 14.5:
+            continue                                              # pas sur le trou
+        ang = rnd.choice((0.0, math.pi / 2)) + rnd.gauss(0, 0.35)
+        u = Vector((math.cos(ang), math.sin(ang), 0))
+        v = Vector((-math.sin(ang), math.cos(ang), 0))
+        L = rnd.uniform(1.8, 3.0)
+        h = zb + 0.03 + 0.02 * (placed % 5)                       # empilées par endroits
+        c = Vector((x, y, h))
+        p00, p10 = c - v * L / 2 - u * 0.42, c - v * L / 2 + u * 0.42
+        p01, p11 = c + v * L / 2 - u * 0.42, c + v * L / 2 + u * 0.42
+        lift = rnd.random()
+        if lift < 0.25:                                           # un bout relevé sur un débris
+            p01 += Vector((0, 0, rnd.uniform(0.2, 0.6)))
+            p11 += Vector((0, 0, rnd.uniform(0.2, 0.6)))
+        corrugated(f"tole_tombee_{placed}", p00, p10, p01, p11, rnd.choice(["tole_rouille_forte", "toit_rouille"]),
+                   sag=rnd.uniform(0.0, 0.12))
+        placed += 1
+    for k in range(7):                                            # appuyées contre les murs bas et les poteaux
+        x = rnd.uniform(XC0 + 0.6, XC1 - 0.8)
+        y_w = Y0 + EP_MUR + 0.2 if k % 2 else Y1 - EP_MUR - 0.2
+        sg = 1 if k % 2 else -1
+        foot = Vector((x, y_w + sg * rnd.uniform(0.8, 1.3), zb + 0.02))
+        top = Vector((x + rnd.uniform(-0.3, 0.3), y_w, zb + rnd.uniform(2.0, 2.8)))
+        corrugated(f"tole_appuyee_{k}", foot, foot + Vector((0.84, 0, 0)), top, top + Vector((0.84, 0, 0)),
+                   "tole_rouille_forte", sag=0.05)
+    # --- quelques bouts de bois par-ci par-là
+    for k in range(9):
+        x = rnd.uniform(COLLAPSE_X0 + 0.8, XB0 - 0.8)
+        y = rnd.uniform(Y0 + 1.0, Y1 - 1.0)
+        B.box(rnd.choice(["bois_gris", "bois_gris", "bois_passerelle"]), (x, y, zb + 0.07),
+              (rnd.uniform(0.1, 0.16), rnd.uniform(0.9, 2.6), 0.1), Matrix.Rotation(rnd.uniform(0, 6.3), 3, "Z"))
+    # --- bout ouest de la halle B : pignon ouvert sur la charpente, poteaux, planches du triangle qui pendent
     for yy in (Y0 + 0.15, Y0 + 4.9, Y1 - 4.9, Y1 - 0.15):
         post(XB0 + 0.15, yy, zb, zb + EAVE - 0.1, "bois_gris", 0.24)
     for k in range(9):
         yy = Y0 + 2.0 + k * 1.25
         top = zb + EAVE + (RIDGE - EAVE) * (1 - abs(yy - ym) / (ym - Y0)) - 0.4
-        if rnd.random() < 0.65:
-            L = rnd.uniform(0.6, 2.4)
-            B.box("rouge", (XB0 + 0.02, yy, top - L / 2), (0.03, 0.27, L),
-                  Matrix.Rotation(rnd.gauss(0, 0.12), 3, "X"))
-    # --- gravats : au milieu, sur les solives cassées et dans la vase ; le passage côté quai reste libre
-    for k in range(70):
-        x = rnd.uniform(X0 + 0.5, X1 - 0.8)
-        y = rnd.uniform(Y0 + 4.0, Y1 - 1.4)
-        zt = zb - 0.15 + rnd.uniform(0, 1.2) * math.exp(-((y - ym) / 3.5) ** 2)
-        B.box(rnd.choice(["bois_gris", "bois_gris", "bois_passerelle", "rouge"]), (x, y, zt),
-              (rnd.uniform(0.14, 0.26), rnd.uniform(0.8, 3.2), 0.035),
-              Matrix.Rotation(rnd.uniform(0, 6.3), 3, "Z") @ Matrix.Rotation(rnd.gauss(0, 0.5), 3, "X")
-              @ Matrix.Rotation(rnd.gauss(0, 0.3), 3, "Y"))
-    for k in range(14):                                       # tôles froissées sur le tas
-        c = Vector((rnd.uniform(X0 + 0.5, X1 - 1), rnd.uniform(Y0 + 4.3, Y1 - 1.6), zb + rnd.uniform(-0.2, 0.9)))
-        u = Vector((math.cos(rnd.uniform(0, 6.3)), math.sin(rnd.uniform(0, 6.3)), 0)) * 0.84
-        v = Vector((rnd.uniform(-1, 1), rnd.uniform(-1, 1), rnd.uniform(-0.3, 0.3))).normalized() * rnd.uniform(1.4, 2.6)
-        corrugated(f"tole_froissee_{k}", c, c + u, c + v, c + u + v + Vector((0, 0, rnd.uniform(-0.4, 0.4))),
-                   rnd.choice(["tole_rouille_forte", "toit_rouille"]), sag=rnd.uniform(0.1, 0.35))
-    for k in range(14):                                       # chevrons et pannes appuyés dans le tas
-        a = Vector((rnd.uniform(X0 + 0.5, X1 - 0.5), rnd.uniform(Y0 + 4.2, Y1 - 1.5), zb - rnd.uniform(0.0, 1.2)))
-        b = a + Vector((rnd.uniform(-2.5, 2.5), rnd.uniform(-1.5, 1.5), rnd.uniform(1.0, 3.2)))
-        b.y = max(b.y, Y0 + 4.0)
-        brace(a, b, "bois_gris", rnd.uniform(0.12, 0.18))
-    for k in range(10):                                       # quelques planches plates sur le passage
-        x = rnd.uniform(X0 + 0.5, X1 - 0.5)
-        B.box("bois_gris", (x, rnd.uniform(Y0 + 0.6, Y0 + 3.4), zb + 0.02), (rnd.uniform(0.12, 0.2), rnd.uniform(0.6, 1.8), 0.03),
-              Matrix.Rotation(rnd.uniform(0, 6.3), 3, "Z"))
-    for k in range(18):                                       # débris tombés dans la vase par le plancher crevé
-        x = rnd.uniform(X0 + 1, X1 - 1)
-        y = rnd.uniform(Y0 + 4.5, Y1 - 1.5)
-        a = Vector((x, y, H(x, y) + 0.1))
-        b = a + Vector((rnd.uniform(-2.5, 2.5), rnd.uniform(-2.5, 2.5), rnd.uniform(0.3, 3.5)))
-        brace(a, b, rnd.choice(["pieu", "bois_gris"]), rnd.uniform(0.1, 0.2))
+        if rnd.random() < 0.55:
+            L = rnd.uniform(0.6, 2.0)
+            B.box("rouge", (XB0 + 0.02, yy, top - L / 2), (0.03, 0.27, L), Matrix.Rotation(rnd.gauss(0, 0.12), 3, "X"))
 
 
 def build_back_ruins():
@@ -2399,7 +2393,7 @@ def version_jeu(outdir):
         bmesh.ops.reverse_faces(bm, faces=fs)
         bm.normal_update()
         for v in {v for f in fs for v in f.verts}:
-            v.co -= v.normal * 0.004
+            v.co += v.normal * 0.004                          # sous la tôle : chaque côté reste devant le sien
         bm.to_mesh(me)
         bm.free()
     done = set()
